@@ -391,6 +391,7 @@ public import CslibFrontier.Foundations.Geometry.Polyhedra.Hirsch.Compatibility
 public import CslibFrontier.Foundations.FieldTheory.Finite.GF2Pow256
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Coarsening
 public import CslibFrontier.Computability.Circuit.Frontier.Demand
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction
 public import CslibFrontier.Computability.Circuit.Quantum.CircuitSizeLowerBound
 public import CslibFrontier.Computability.Complexity.Problems.CircuitValue
 public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Concrete

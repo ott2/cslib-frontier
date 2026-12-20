@@ -10860,6 +10860,7 @@ public import CslibFrontier.Crypto.Protocols.Labrador.RecursiveBase
 public import CslibFrontier.Algorithms.Sorting.NonDominated.OrdinalRankSort
 public import CslibFrontier.Crypto.Computational.PseudorandomFunction.GuardedGame
 public import CslibFrontier.Logics.Propositional.Resolution.Restrict
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Transcript
 public import CslibFrontier.Computability.Circuit.Boolean.Memorize
 public import CslibFrontier.Computability.Circuit.Boolean.HardnessAmplification.WorstCase
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.Extension

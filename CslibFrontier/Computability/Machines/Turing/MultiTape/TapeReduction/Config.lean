@@ -147,4 +147,48 @@ lemma inputSymbol_simCfg (st : Option (Phase k Λ)) (ip : Fin (input.length + 2)
     rw [inputSymbolInner p (hv.trans hp) (by simpa using hpl), inputSymbolInner p hp hpl]
     simp
 
+/-! ### Tape encodings -/
+
+lemma transcriptTape_natCast (es : List (Entry k Γ Λ)) (j : ℕ) :
+    transcriptTape es (j : ℤ) = (es[j]?).map .inr := by
+  simp [transcriptTape]
+
+lemma transcriptTape_neg_one (es : List (Entry k Γ Λ)) : transcriptTape es (-1) = none := by
+  simp [transcriptTape]
+
+lemma update_transcriptTape (pre : List (Entry k Γ Λ)) (e : Entry k Γ Λ) :
+    Function.update (transcriptTape pre) (pre.length : ℤ) (some (.inr e)) =
+      transcriptTape (pre ++ [e]) := by
+  funext z
+  by_cases hz : z = pre.length
+  · subst hz
+    simp [transcriptTape]
+  · rw [Function.update_of_ne hz]
+    simp only [transcriptTape]
+    split_ifs with h0
+    · rcases lt_or_gt_of_ne (show z.toNat ≠ pre.length by omega) with h | h
+      · rw [List.getElem?_append_left h]
+      · rw [List.getElem?_eq_none (l := pre ++ [e]) (by simp; omega),
+          List.getElem?_eq_none (l := pre) (by omega)]
+    · rfl
+
+lemma writeAt_liftTape (t : ℤ → Option Γ) (p : ℤ) (w : Option (Option Γ)) :
+    writeAt (liftTape (k := k) (Λ := Λ) t) p (w.map (Option.map .inl)) =
+      liftTape (writeAt t p w) := by
+  cases w <;> funext z <;> by_cases hz : z = p <;> simp [writeAt, liftTape, Function.update, hz]
+
+lemma update_liftTape (t : ℤ → Option Γ) (p : ℤ) (r : Option Γ) :
+    Function.update (liftTape (k := k) (Λ := Λ) t) p (r.map .inl) =
+      liftTape (Function.update t p r) := by
+  funext z
+  by_cases hz : z = p <;> simp [liftTape, Function.update, hz]
+
+lemma bind_getLeft_map_inl (o : Option Γ) :
+    (o.map Sum.inl : Option (Sym k Γ Λ)).bind Sum.getLeft? = o := by
+  cases o <;> rfl
+
+lemma toList_map_inl (o : Option Γ) :
+    (o.map Sum.inl : Option (Sym k Γ Λ)).toList = o.toList.map Sum.inl := by
+  cases o <;> rfl
+
 end Turing.MultiTapeNTM.TapeReduction

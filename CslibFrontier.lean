@@ -12751,6 +12751,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.Linear.DirectedShift
 public import CslibFrontier.Computability.CostedIR.Comp
 public import CslibFrontier.Foundations.LinearAlgebra.ExteriorPower.Contraction
 public import CslibFrontier.Probability.Distinguishing.Witness
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Sound
 public import CslibFrontier.Crypto.Primitives.ByteString.Uniform
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Substitution.VariableBlocks
 public import CslibFrontier.MachineLearning.LossMinimization.SGDHighProb

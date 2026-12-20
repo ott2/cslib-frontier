@@ -83,6 +83,9 @@ def writeAt (tape : ℤ → Option Symbol) (pos : ℤ) : Option (Option Symbol) 
   | none => tape
   | some s => Function.update tape pos s
 
+@[simp] lemma writeAt_none (tape : ℤ → Option Symbol) (pos : ℤ) : writeAt tape pos none = tape :=
+  rfl
+
 /-- The configuration reached by applying the actions of a transcript in turn. -/
 def run (c : Cfg k Symbol State input) (es : List (Entry k Symbol State)) :
     Cfg k Symbol State input :=
@@ -263,5 +266,28 @@ lemma run_workTape (c : Cfg k Symbol State input) (es : List (Entry k Symbol Sta
   | cons e es ih =>
     rw [run_cons, ih, List.map_cons, replay_cons]
     simp [TapeOp.apply, Entry.tapeOp, workTapes_apply]
+
+/-! ### Appending to a transcript -/
+
+lemma run_append (c : Cfg k Symbol State input) (es es' : List (Entry k Symbol State)) :
+    run c (es ++ es') = run (run c es) es' := List.foldl_append ..
+
+/-- The control of a transcript checks exactly when that of a prefix does, and then that of the
+rest from where the prefix leads. -/
+lemma controlOK_append {ntm : MultiTapeNTM k Symbol State} (c : Cfg k Symbol State input)
+    (es es' : List (Entry k Symbol State)) :
+    ControlOK ntm c (es ++ es') ↔ ControlOK ntm c es ∧ ControlOK ntm (run c es) es' := by
+  induction es generalizing c with
+  | nil => simp [ControlOK]
+  | cons e es ih => simp [ControlOK, ih, and_assoc]
+
+/-- A transcript that is a run from the initial configuration is a computation path. -/
+theorem IsRun.exists_computationPath {ntm : MultiTapeNTM k Symbol State}
+    {es : List (Entry k Symbol State)} (h : IsRun ntm (ntm.initCfg input) es) :
+    ∃ p : ntm.ComputationPath input, p.last = run (ntm.initCfg input) es ∧
+      p.length = es.length := by
+  obtain ⟨p, hhead, hlast, hlen⟩ := h.exists_relSeries
+  let f : (ntm.runningStepRel input).Hom (ntm.stepRel input) := ⟨id, fun h => h.2⟩
+  exact ⟨⟨p.map f, by simpa [f] using hhead⟩, by simpa [f] using hlast, by simpa using hlen⟩
 
 end Turing.MultiTapeNTM.TapeReduction

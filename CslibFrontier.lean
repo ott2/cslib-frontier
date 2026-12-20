@@ -4439,6 +4439,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Inciden
 public import CslibFrontier.Foundations.BooleanAnalysis.PTFIntegerWeight.BoundaryElimination.Internal.Symmetry
 public import CslibFrontier.Probability.Entropy.Sumset
 public import CslibFrontier.Computability.Complexity.Classes.PP.Vinodchandran
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Machine
 public import CslibFrontier.Logics.Propositional.Algebraic.FunctionalPigeonhole
 public import CslibFrontier.Foundations.Analysis.ODE.Hurwitz
 public import CslibFrontier.Foundations.Geometry.CAT0.GridLawProfile
@@ -5330,6 +5331,7 @@ public import CslibFrontier.Computability.BranchingProgram.SavickyZakAndJuknaSem
 public import CslibFrontier.GameTheory.Network.ReverseInfluenceSampling.ReachabilityCost
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.WireInv
 public import CslibFrontier.Foundations.Combinatorics.Expander.ElementaryMove
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Config
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
 public import CslibFrontier.Computability.Circuit.Fusion.DeMorgan
 public import CslibFrontier.Algorithms.WordRAM.MergeSort.Local.Defs

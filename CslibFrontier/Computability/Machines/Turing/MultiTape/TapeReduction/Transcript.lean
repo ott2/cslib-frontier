@@ -189,4 +189,79 @@ theorem exists_isRun_of_relSeries {ntm : MultiTapeNTM k Symbol State}
     · change es.length + 1 = 0 + p.length + 1
       omega
 
+/-! ### Replaying one tape, and undoing the replay -/
+
+/-- Apply an operation to a tape and head position, without checking its read. -/
+def TapeOp.apply (op : TapeOp Symbol) (s : (ℤ → Option Symbol) × ℤ) :
+    (ℤ → Option Symbol) × ℤ :=
+  (writeAt s.1 s.2 op.write, s.2 + op.move)
+
+/-- Undo an operation: move the head back, and restore the symbol the operation read. -/
+def TapeOp.undo (op : TapeOp Symbol) (s : (ℤ → Option Symbol) × ℤ) :
+    (ℤ → Option Symbol) × ℤ :=
+  (Function.update s.1 (s.2 - op.move) op.read, s.2 - op.move)
+
+/-- Apply operations in order. -/
+def replay (ops : List (TapeOp Symbol)) (s : (ℤ → Option Symbol) × ℤ) :
+    (ℤ → Option Symbol) × ℤ :=
+  ops.foldl (fun s op => op.apply s) s
+
+/-- Undo operations, the last one first. -/
+def undo (ops : List (TapeOp Symbol)) (s : (ℤ → Option Symbol) × ℤ) :
+    (ℤ → Option Symbol) × ℤ :=
+  ops.foldr (fun op s => op.undo s) s
+
+@[simp] lemma replay_nil (s : (ℤ → Option Symbol) × ℤ) : replay [] s = s := rfl
+
+@[simp] lemma replay_cons (op : TapeOp Symbol) (ops : List (TapeOp Symbol))
+    (s : (ℤ → Option Symbol) × ℤ) : replay (op :: ops) s = replay ops (op.apply s) := rfl
+
+@[simp] lemma replay_append (ops ops' : List (TapeOp Symbol)) (s : (ℤ → Option Symbol) × ℤ) :
+    replay (ops ++ ops') s = replay ops' (replay ops s) := List.foldl_append ..
+
+@[simp] lemma undo_nil (s : (ℤ → Option Symbol) × ℤ) : undo [] s = s := rfl
+
+@[simp] lemma undo_cons (op : TapeOp Symbol) (ops : List (TapeOp Symbol))
+    (s : (ℤ → Option Symbol) × ℤ) : undo (op :: ops) s = op.undo (undo ops s) := rfl
+
+/-- A replay checks the read of a prefix, and then the rest from where the prefix left off. -/
+lemma replays_append {tape : ℤ → Option Symbol} {pos : ℤ} (ops ops' : List (TapeOp Symbol)) :
+    Replays tape pos (ops ++ ops') ↔
+      Replays tape pos ops ∧
+        Replays (replay ops (tape, pos)).1 (replay ops (tape, pos)).2 ops' := by
+  induction ops generalizing tape pos with
+  | nil => simp [Replays]
+  | cons op ops ih => simp [Replays, ih, TapeOp.apply, and_assoc]
+
+/-- Undoing an operation whose read was right restores the tape and the head. -/
+lemma TapeOp.undo_apply {op : TapeOp Symbol} {tape : ℤ → Option Symbol} {pos : ℤ}
+    (h : tape pos = op.read) : op.undo (op.apply (tape, pos)) = (tape, pos) := by
+  obtain ⟨r, w, m⟩ := op
+  subst h
+  cases w <;> simp [TapeOp.undo, TapeOp.apply, writeAt]
+
+/-- **Undo.** Undoing a replay whose reads were all right, the last operation first, restores the
+tape and the head it started from. -/
+theorem undo_replay {tape : ℤ → Option Symbol} {pos : ℤ} {ops : List (TapeOp Symbol)}
+    (h : Replays tape pos ops) : undo ops (replay ops (tape, pos)) = (tape, pos) := by
+  induction ops generalizing tape pos with
+  | nil => rfl
+  | cons op ops ih =>
+    obtain ⟨hr, hrest⟩ := h
+    rw [replay_cons, undo_cons]
+    simp only [TapeOp.apply] at hrest ⊢
+    rw [ih hrest]
+    exact TapeOp.undo_apply hr
+
+/-- Along a transcript, each work tape and its head evolve by the replay of the transcript's
+projection to that tape. -/
+lemma run_workTape (c : Cfg k Symbol State input) (es : List (Entry k Symbol State)) (i : Fin k) :
+    ((run c es).workTapes i, (run c es).workTapePos i) =
+      replay (es.map (·.tapeOp i)) (c.workTapes i, c.workTapePos i) := by
+  induction es generalizing c with
+  | nil => rfl
+  | cons e es ih =>
+    rw [run_cons, ih, List.map_cons, replay_cons]
+    simp [TapeOp.apply, Entry.tapeOp, workTapes_apply]
+
 end Turing.MultiTapeNTM.TapeReduction

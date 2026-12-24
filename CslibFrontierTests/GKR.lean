@@ -53,7 +53,8 @@ Consolidated `module`-client executable and boundary witnesses for `Cslib.Intera
 * Executable and runtime-certified core GKR honest prover witnesses (`CoreProver`).
 * Doubly-efficient `DSPACE` interactive proof witnesses (`GKR/DSPACE.lean`): a non-trivial
   `DSPACE encBits Nat.size` language discharging `exists_doublyEfficient_of_mem_DSPACE` and
-  `exists_doublyEfficient_of_mem_DSPACE_polyTime` on accepting and rejecting words, plus a
+  `exists_doublyEfficient_of_mem_DSPACE_polyTime` on accepting and rejecting words (including
+  round-count, query-length, reply-length, and two-way communication bounds), plus a
   `WiringSpace` + `exists_stateless_doublyEfficient_of_computableInSpace_polyTime` integration
   witness matching the `exists_statelessLineVerifier` interface on `parCircuit`.
 * Self-contained doubly-efficient GKR with internal AKS-verified prime selection and optional
@@ -62,6 +63,12 @@ Consolidated `module`-client executable and boundary witnesses for `Cslib.Intera
   `exists_doublyEfficientGKR_of_paddedWiring` on `deCircuit` (including `p`-dependent input
   prefixes) and `exists_doublyEfficientGKR_of_paddedLogSpaceWiring` on `parCircuit` and
   `depthCircuit` (including `p`-dependent input prefixes on `depthCircuit`).
+* Logspace-uniform Boolean circuit, depth-class, and `LogspaceUniformNCAll` witnesses (`Boolean`):
+  `exists_doublyEfficientGKR_of_isLogspaceUniform`,
+  `exists_doublyEfficientGKR_of_mem_LogspaceUniformDepthClass`, and
+  `exists_doublyEfficientGKR_of_mem_LogspaceUniformNCAll` on `andFirstTwoCircuit` /
+  `andFirstTwoLang`, exercising verifier time, round-count, per-message length, two-way
+  communication, prover time, completeness, and soundness.
 -/
 
 set_option linter.privateModule false
@@ -928,6 +935,25 @@ example (n : ℕ) :
       (honestProver idFamily ⟨n, [false], [false]⟩) = 1 :=
   acceptProb_wordVerifier_honestReply idFamily _ (idFamily_holds n).1
 
+example (n : ℕ) :
+    (wordVerifier idFamily ⟨n, [false], [false]⟩).IsQueryBounded (4 * n) ∧
+      ((wordVerifier idFamily ⟨n, [false], [false]⟩).QueriesSatisfy fun req =>
+        req.2.length ≤ (encNat (modulus idFamily n)).length) ∧
+      ∀ out ∈ ((honestProver idFamily ⟨n, [false], [false]⟩).run
+          (wordVerifier idFamily ⟨n, [false], [false]⟩) []).support,
+        (out.2.map fun e => e.1.length + e.2.length).sum ≤
+          4 * n * ((encNat (modulus idFamily n)).length + 5 * elemWidth (modulus idFamily n)) := by
+  obtain ⟨hqb, hqs⟩ := queryBounds_wordVerifier idFamily ⟨n, [false], [false]⟩
+  refine ⟨hqb.mono (le_of_eq (by
+      change 2 * n * (1 + 1) = 4 * n
+      ring)), hqs, fun out hout => ?_⟩
+  have hcomm := twoWayComm_wordVerifier_ofHistoryFun_le idFamily ⟨n, [false], [false]⟩
+    (honestReply idFamily ⟨n, [false], [false]⟩) (length_honestReply_le idFamily _) hout
+  refine hcomm.trans_eq ?_
+  change 2 * n * (1 + 1) * ((encNat (modulus idFamily n)).length +
+    (2 * 1 + 3) * elemWidth (modulus idFamily n)) = _
+  ring
+
 example :
     IsOraclePPTOn (MatrixPower.encInstance ℕ encUnary) encBool (wordVerifier idFamily) ∧
       (∀ n P, acceptProb (wordVerifier idFamily ⟨n, [false], [true]⟩) P ≤ 1 / 4) ∧
@@ -945,8 +971,8 @@ example :
         ∀ n (out : Bool × Interaction.History),
           out ∈ ((honestProver idFamily ⟨n, [false], [false]⟩).run
             (wordVerifier idFamily ⟨n, [false], [false]⟩) []).support →
-          (∑ k : Fin out.2.length, time (⟨n, [false], [false]⟩, out.2.take k.val,
-              (out.2[k.val]).1)) ≤
+          (∑ k : Fin out.2.length, (time (⟨n, [false], [false]⟩, out.2.take k.val,
+              (out.2[k.val]).1) + 1)) ≤
             C_tot * 2 ^ (D_tot * idFamily.dim n) *
               ((MatrixPower.encInstance ℕ encUnary ⟨n, [false], [false]⟩).length + 1) ^ D_tot := by
   obtain ⟨hPPT, hsound, time, C, D, C_tot, D_tot, hcomp, hmsg, htot, hcomp1⟩ :=
@@ -954,6 +980,28 @@ example :
   exact ⟨hPPT, fun n P => hsound _ (idFamily_holds n).2 P, time, C, D, C_tot, D_tot, hcomp,
     fun a h msg => (hmsg a h msg).1, fun n => hcomp1 _ (idFamily_holds n).1,
     fun n out hout => (htot _ out hout).2⟩
+
+-- Genuine `∑ k, c * (time + 1)` total TM runtime bound derived directly from `C_tot, D_tot`.
+example :
+    ∃ (time : MatrixPower.Instance ℕ × (Interaction.History × List Bool) → ℕ)
+      (c C_tot D_tot : ℕ),
+      ComputableInTimeAndSpace
+        (fun x : MatrixPower.Instance ℕ × (Interaction.History × List Bool) =>
+          honestReply idFamily x.1 x.2.1 x.2.2)
+        (Interaction.encReplyInput (MatrixPower.encInstance ℕ encUnary)) encBits
+        (fun x => c * (time x + 1)) (fun x => c * (time x + 1)) ∧
+      ∀ n (out : Bool × Interaction.History),
+        out ∈ ((honestProver idFamily ⟨n, [false], [false]⟩).run
+          (wordVerifier idFamily ⟨n, [false], [false]⟩) []).support →
+        (∑ k : Fin out.2.length, c * (time (⟨n, [false], [false]⟩, out.2.take k.val,
+            (out.2[k.val]).1) + 1)) ≤
+          c * (C_tot * 2 ^ (D_tot * idFamily.dim n) *
+            ((MatrixPower.encInstance ℕ encUnary ⟨n, [false], [false]⟩).length + 1) ^ D_tot) := by
+  obtain ⟨_, _, time, _, _, C_tot, D_tot, ⟨c, hTS, _⟩, _, htot, _⟩ :=
+    exists_doublyEfficient_wordVerifier idFamily idFamily_isPolyTime idFamily_rowSum
+  refine ⟨time, c, C_tot, D_tot, hTS, fun n out hout => ?_⟩
+  rw [← Finset.mul_sum]
+  exact Nat.mul_le_mul_left c (htot ⟨n, [false], [false]⟩ out hout).2
 
 end MatrixPowerWitness
 
@@ -1108,19 +1156,39 @@ example :
     (∃ (V : List Bool → FunctionOracleComp Unit Bool)
         (answer : List Bool → List Bool → List Bool)
         (limit : List Bool → ℕ)
-        (tV : List Bool → ℕ) (CV DV DL C D C_tot D_tot : ℕ),
+        (tV : List Bool → ℕ) (CV DV DL C_comm C D C_tot D_tot : ℕ),
       ComputesOracleInTimeOn encBits encBool tV V ∧
       (∀ w, tV w ≤ CV * (w.length + w.length.size + 1) ^ DV) ∧
+      (∀ w, (V w).IsQueryBounded (C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 2)) ∧
+      (∀ w, (V w).QueriesSatisfy fun req => req.2.length ≤
+        C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 3 *
+          (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1)) ∧
       ComputableInOWithOutput limit encBits encUnary
         (fun w => (w.length + w.length.size + 1) ^ DL)
         (fun w => (w.length + w.length.size + 1) ^ DL) ∧
+      (∀ w, limit w ≤ C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) *
+        (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1)) ∧
       (∀ w msg, (answer w msg).length ≤ limit w) ∧
+      (∀ (w : List Bool) (res : Bool) (u : Unit)
+        (tr : OracleComp.Transcript (fun _ : Unit × List Bool => List Bool)),
+        (res, u, tr) ∈ (ProbOracleComp.runWith
+          (OracleComp.withTranscript (Prover.stateless fun q => answer w q.2).respond)
+          (V w) ((), [])).support →
+        tr.length ≤ C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 2 ∧
+        (∀ msg rep, ⟨((), msg), rep⟩ ∈ tr →
+          msg.length ≤ C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 3 *
+            (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1) ∧
+          rep.length ≤ limit w) ∧
+        (tr.map fun ⟨⟨_, msg⟩, rep⟩ => msg.length + rep.length).sum ≤
+          C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 5 *
+            (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1)) ∧
       ComputableInOWithOutput (fun p : List Bool × List Bool => answer p.1 p.2)
         (encProd encBits encBits) encBits
         (fun p => C * 2 ^ (D * p.1.length.size) * ((encProd encBits encBits p).length + 1) ^ D)
         (fun p => C * 2 ^ (D * p.1.length.size) * ((encProd encBits encBits p).length + 1) ^ D) ∧
       (∀ w msg, msg.length ≤ tV w →
-        tV w * (C * 2 ^ (D * w.length.size) * ((encProd encBits encBits (w, msg)).length + 1) ^ D) ≤
+        tV w * (C * 2 ^ (D * w.length.size) *
+            ((encProd encBits encBits (w, msg)).length + 1) ^ D + 1) ≤
           C_tot * 2 ^ (D_tot * (w.length.size + Nat.log2 (w.length + 2)))) ∧
       acceptProb (V [true]) (Prover.stateless fun q => answer [true] q.2) = 1 ∧
       (∀ P : Prover Unit, acceptProb (V [false]) P ≤ 1 / 3) ∧
@@ -1131,6 +1199,14 @@ example :
       IsOraclePPTOn encBits encBool V ∧
       ComputableInPolyTime limit encBits encUnary ∧
       (∀ w msg, (answer w msg).length ≤ limit w) ∧
+      (∃ C_comm : ℕ,
+        (∀ w, (V w).IsQueryBounded
+          (C_comm * (w.length + 2) * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 2)) ∧
+        (∀ w, (V w).QueriesSatisfy fun req => req.2.length ≤
+          C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) ^ 3 *
+            (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1)) ∧
+        (∀ w, limit w ≤ C_comm * (w.length.size + Nat.log2 (w.length + 2) + 1) *
+          (Nat.log2 (w.length.size + Nat.log2 (w.length + 2) + 2) + 1))) ∧
       (∃ D : ℕ, ComputableInOWithOutput (fun p : List Bool × List Bool => answer p.1 p.2)
         (encProd encBits encBits) encBits
         (fun p => 2 ^ (D * p.1.length.size) * ((encProd encBits encBits p).length + 1) ^ D)
@@ -1149,15 +1225,16 @@ example :
       have hp := Nat.pow_le_pow_left (by simp : (encUnary n).length + 1 ≤ n + n.size + 1) d
       omega
     exact ⟨d, (hO.mono 1 hstep hstep).computableInO⟩
-  obtain ⟨V1, ans1, lim1, tV1, CV1, DV1, DL1, C1, D1, Ctot1, Dtot1,
-      htV1, htV1_le, hlim1O, hlim1, hans1, htot1, hcomp1, hsound1⟩ :=
+  obtain ⟨V1, ans1, lim1, tV1, CV1, DV1, DL1, Cc1, C1, D1, Ctot1, Dtot1,
+      htV1, htV1_le, hqb1, hqs1, hlim1O, hlim1B, hlim1, htr1, hans1, htot1, hcomp1, hsound1⟩ :=
     exists_doublyEfficient_of_mem_DSPACE headTrue_mem_DSPACE hs_bigO
-  obtain ⟨V2, ans2, lim2, hPPT2, hlim2_pt, hlim2, hans2, hcomp2, hsound2⟩ :=
+  obtain ⟨V2, ans2, lim2, hPPT2, hlim2_pt, hlim2, ⟨Cc2, hqb2, hqs2, hlim2B, _⟩, hans2,
+      hcomp2, hsound2⟩ :=
     exists_doublyEfficient_of_mem_DSPACE_polyTime headTrue_mem_DSPACE hs_pt hr_pt
-  refine ⟨⟨V1, ans1, lim1, tV1, CV1, DV1, DL1, C1, D1, Ctot1, Dtot1,
-      htV1, htV1_le, hlim1O, hlim1, hans1, htot1, hcomp1 [true] rfl,
+  refine ⟨⟨V1, ans1, lim1, tV1, CV1, DV1, DL1, Cc1, C1, D1, Ctot1, Dtot1,
+      htV1, htV1_le, hqb1, hqs1, hlim1O, hlim1B, hlim1, htr1, hans1, htot1, hcomp1 [true] rfl,
       hsound1 [false] (by simp), hsound1 [] (by simp)⟩,
-    ⟨V2, ans2, lim2, hPPT2, hlim2_pt, hlim2, hans2, hcomp2 [true] rfl,
+    ⟨V2, ans2, lim2, hPPT2, hlim2_pt, hlim2, ⟨Cc2, hqb2, hqs2, hlim2B⟩, hans2, hcomp2 [true] rfl,
       by simpa using hsound2 [false] (by simp), by simpa using hsound2 [] (by simp)⟩⟩
 
 /-- Integration witness combining `WiringSpace`
@@ -1172,6 +1249,39 @@ example :
       IsOraclePPTOn (encLineEquation ℕ encNat) encBool V ∧
       ComputableInPolyTime limit (encLineEquation ℕ encNat) encUnary ∧
       (∀ q msg, (answer q msg).length ≤ limit q) ∧
+      (∃ C_comm : ℕ,
+        (∀ q, (V q).IsQueryBounded (C_comm * (5 + ((parCircuit q.index).depth).size) *
+          (lineSpaceBound encNat parCircuit q +
+            Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) ^ 2)) ∧
+        (∀ q, (V q).QueriesSatisfy fun req => req.2.length ≤
+          C_comm * (lineSpaceBound encNat parCircuit q +
+            Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) ^ 3 *
+            (Nat.log2 (lineSpaceBound encNat parCircuit q +
+              Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 2) + 1)) ∧
+        (∀ q, limit q ≤ C_comm * (lineSpaceBound encNat parCircuit q +
+            Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) *
+          (Nat.log2 (lineSpaceBound encNat parCircuit q +
+            Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 2) + 1)) ∧
+        ∀ (q : LineEquation ℕ) (res : Bool) (u : Unit)
+          (tr : OracleComp.Transcript (fun _ : Unit × List Bool => List Bool)),
+          (res, u, tr) ∈ (ProbOracleComp.runWith
+            (OracleComp.withTranscript (Prover.stateless fun r => answer q r.2).respond)
+            (V q) ((), [])).support →
+          tr.length ≤ C_comm * (5 + ((parCircuit q.index).depth).size) *
+            (lineSpaceBound encNat parCircuit q +
+              Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) ^ 2 ∧
+          (∀ msg rep, ⟨((), msg), rep⟩ ∈ tr →
+            msg.length ≤ C_comm * (lineSpaceBound encNat parCircuit q +
+                Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) ^ 3 *
+              (Nat.log2 (lineSpaceBound encNat parCircuit q +
+                Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 2) + 1) ∧
+            rep.length ≤ limit q) ∧
+          (tr.map fun ⟨⟨_, msg⟩, rep⟩ => msg.length + rep.length).sum ≤
+            C_comm * (5 + ((parCircuit q.index).depth).size) *
+              (lineSpaceBound encNat parCircuit q +
+                Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 1) ^ 5 *
+              (Nat.log2 (lineSpaceBound encNat parCircuit q +
+                Nat.log2 ((encLineEquation ℕ encNat q).length + 2) + 2) + 1)) ∧
       (∃ D : ℕ, ComputableInOWithOutput (fun p : LineEquation ℕ × List Bool => answer p.1 p.2)
         (encProd (encLineEquation ℕ encNat) encBits) encBits
         (fun p => 2 ^ (D * lineSpaceBound encNat parCircuit p.1) *
@@ -1204,11 +1314,11 @@ example :
     ComputableInPolyTime.unary_add' (ComputableInPolyTime.const 5)
       (ComputableInPolyTime.binary_size.comp
         (hdepthP.comp (encLineEquation_index_polyTime ℕ encNat ComputableInPolyTime.id')))
-  obtain ⟨V, answer, limit, hPPT, hlimP, hlim, hans, hcomp, hsound⟩ :=
+  obtain ⟨V, answer, limit, hPPT, hlimP, hlim, hcomm, hans, hcomp, hsound⟩ :=
     exists_stateless_doublyEfficient_of_computableInSpace_polyTime
       (A := {q : LineEquation ℕ | q.Correct parCircuit})
       ⟨dec, hspace, fun q => (hiff q).symm⟩ hsP hrP
-  refine ⟨V, answer, limit, hPPT, hlimP, hlim, hans,
+  refine ⟨V, answer, limit, hPPT, hlimP, hlim, hcomm, hans,
     hcomp _ ((parLine_correct_iff 2 1 (by omega) 4 5 6).mpr (by decide)),
     fun P => ?_⟩
   have hbad : ¬ (⟨2, 1, 7, [2], [3], [4], 3, 5, 6⟩ : LineEquation ℕ).Correct parCircuit :=
@@ -1403,7 +1513,7 @@ example :
           e.1.length ≤ Q (w.length + 2).log2 ∧ e.2.length ≤ Q (w.length + 2).log2) ∧
         (out.2.map fun e => e.1.length + e.2.length).sum ≤
           ((deCircuit w.length).depth + 1) * Q (w.length + 2).log2 ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot (w.length + 2)) ∧
       (∀ suffix : List Bool,
         acceptProb (V (true :: suffix))
@@ -1433,6 +1543,41 @@ example :
     rw [deCircuit_correct_iff]
     have : Fact p.Prime := ⟨hp⟩
     simp [zero_pow (Nat.two_pow_pos _).ne']
+
+-- Genuine `∑ k, c * (pTime + 1)` total TM runtime bound on a `≥ 1`-query supported execution,
+-- derived directly from the returned `P_tot` and `ComputableInOWithOutput` constant `c`.
+example :
+    ∃ (V : List Bool → FunctionOracleComp Unit Bool)
+      (reply : List Bool → Interaction.History → List Bool → List Bool)
+      (pTime : List Bool × (Interaction.History × List Bool) → ℕ)
+      (P_tot : ℕ → ℕ) (c : ℕ),
+      ComputableInTimeAndSpace (fun ⟨w, h, msg⟩ => reply w h msg)
+        (Interaction.encReplyInput encBits) encBits
+        (fun x => c * (pTime x + 1)) (fun x => c * (pTime x + 1)) ∧
+      ∃ out ∈ ((Prover.ofHistoryFun (reply [true])).run (V [true]) []).support,
+        1 ≤ out.2.length ∧
+        (∑ k : Fin out.2.length, c * (pTime ([true], out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
+          c * P_tot 3 := by
+  open ComputableInPolyTime in
+  have hd : ComputableInPolyTime (fun n => (deCircuit n).depth) encNat encNat :=
+    binary_add' id' (const 1)
+  have hw : ComputableInPolyTime (fun q : ℕ × ℕ => (deCircuit q.1).width q.2)
+      (encProd encNat encNat) encUnary :=
+    ite_decide (decide_eq' (snd _ _) (const 0)) (const 1) (const 0)
+  obtain ⟨_, _, pTime, _, P_tot, _, _, _, _, _, _, _, _, ⟨c, hTS, _⟩, _, htot, _, _⟩ :=
+    exists_doublyEfficientGKR_of_paddedWiring deCircuit hd hw (by intros; simp [deCircuit])
+      depthWiring_space.computableInPolyTime deWiring_correct (const ([] : List ℕ)) (fun n => n + 2)
+      (fun n => by omega) (fun n => by simp [deCircuit])
+      (fun n i _ => by dsimp only [deCircuit]; split_ifs <;> omega) deLineProver
+  let V := primeGKRVerifier deCircuit
+    (LineEquation.withMessages encNat deLineProver.verifier deLineProver.limit) (fun _ => [])
+  let reply := primeHistoryReply deCircuit depthWiring deLineProver (fun _ => [])
+  obtain ⟨out, hout⟩ :=
+    PMF.support_nonempty ((Prover.ofHistoryFun (reply [true])).run (V [true]) [])
+  refine ⟨V, reply, pTime, P_tot, c, hTS, out, hout,
+    one_le_length_support_run_primeGKRVerifier _ _ _ _ _ hout, ?_⟩
+  rw [← Finset.mul_sum]
+  exact Nat.mul_le_mul_left c (htot [true] out hout).2.2.2.2
 
 -- Non-trivial `p`-dependent input prefixes (`[1, p - 1]` complete, `[0, 1, p - 1]` sound).
 example :
@@ -1536,7 +1681,7 @@ example :
           e.1.length ≤ Q (w.length + 2).log2 ∧ e.2.length ≤ Q (w.length + 2).log2) ∧
         (out.2.map fun e => e.1.length + e.2.length).sum ≤
           ((parCircuit w.length).depth + 1) * Q (w.length + 2).log2 ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot (w.length + 2)) ∧
       acceptProb (V [true]) (Prover.ofHistoryFun (reply [true])) = 1 ∧
       (∀ suffix : List Bool,
@@ -1657,7 +1802,7 @@ example :
           e.1.length ≤ Q (depthSize w.length).log2 ∧ e.2.length ≤ Q (depthSize w.length).log2) ∧
         (out.2.map fun e => e.1.length + e.2.length).sum ≤
           ((depthCircuit w.length).depth + 1) * Q (depthSize w.length).log2 ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot (depthSize w.length)) ∧
       ∀ w : List Bool, acceptProb (V w) (Prover.ofHistoryFun (reply w)) = 1) ∧
     (∃ (V : List Bool → FunctionOracleComp Unit Bool) (vTime : List Bool → ℕ) (Q : ℕ → ℕ),
@@ -1793,6 +1938,8 @@ example :
       ComputesOracleInTimeOn encBits encBool vTime V ∧
       Cslib.PolynomiallyBounded Q ∧
       (∀ w, vTime w ≤ (w.length + 2) * Q (S w.length).log2) ∧
+      (∀ w, (V w).IsQueryBounded (2 * Q (S w.length).log2)) ∧
+      (∀ w, (V w).QueriesSatisfy fun req => req.2.length ≤ Q (S w.length).log2) ∧
       Cslib.PolynomiallyBounded P_prov ∧ Monotone P_prov ∧
       Cslib.PolynomiallyBounded P_tot ∧
       ComputableInOWithOutput (fun ⟨w, h, msg⟩ => reply w h msg)
@@ -1801,7 +1948,11 @@ example :
       (∀ (w : List Bool) (out : Bool × Interaction.History),
         out ∈ ((Prover.ofHistoryFun (reply w)).run (V w) []).support →
         out.2.length ≤ vTime w ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        out.2.length ≤ 2 * Q (S w.length).log2 ∧
+        (∀ e ∈ out.2,
+          e.1.length ≤ Q (S w.length).log2 ∧ e.2.length ≤ Q (S w.length).log2) ∧
+        (out.2.map fun e => e.1.length + e.2.length).sum ≤ 2 * Q (S w.length).log2 ∧
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot (S w.length)) ∧
       (∀ suffix : List Bool,
         acceptProb (V (true :: true :: suffix))
@@ -1815,13 +1966,13 @@ example :
   have hD_sp : ComputableInSpaceWithOutput (fun _ : ℕ => (1 : ℕ)) encNat encNat
       fun n => (encNat n).length :=
     ComputableInSpaceWithOutput.const 1
-  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, S, hS, hS_ge, hV, hQ, hvTime, hPp, hPpm,
-      hPt, hpC, hpT, htot, hcomp, hsound⟩ :=
+  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, S, hS, hS_ge, hV, hQ, hvTime, hqb, hms, hPp,
+      hPpm, hPt, hpC, hpT, htot, hcomp, hsound⟩ :=
     exists_doublyEfficientGKR_of_isLogspaceUniform andFirstTwoCircuit andFirstTwo_isLogspaceUniform
       (fun _ => 1) (fun n => by rcases n with _ | _ | m <;> simp [andFirstTwoCircuit,
         Circuit.depth_oneGate]) hD_pt hD_sp
-  refine ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, S, hS, hS_ge, hV, hQ, hvTime, hPp, hPpm, hPt,
-    hpC, hpT, htot,
+  refine ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, S, hS, hS_ge, hV, hQ, hvTime, hqb, hms, hPp,
+    hPpm, hPt, hpC, hpT, htot,
     fun suffix => hcomp (true :: true :: suffix)
       ((eval_andFirstTwo_iff _).mpr (by simp [mem_andFirstTwoLang_iff])),
     fun P => ⟨hsound [] (eval_andFirstTwo_false (by simp [mem_andFirstTwoLang_iff])) P,
@@ -1838,6 +1989,8 @@ example :
       ComputesOracleInTimeOn encBits encBool vTime V ∧
       Cslib.PolynomiallyBounded Q ∧
       (∀ w, vTime w ≤ (w.length + 2) * Q w.length.log2) ∧
+      (∀ w, (V w).IsQueryBounded (2 * Q w.length.log2)) ∧
+      (∀ w, (V w).QueriesSatisfy fun req => req.2.length ≤ Q w.length.log2) ∧
       Cslib.PolynomiallyBounded P_prov ∧ Monotone P_prov ∧
       Cslib.PolynomiallyBounded P_tot ∧
       ComputableInOWithOutput (fun ⟨w, h, msg⟩ => reply w h msg)
@@ -1846,7 +1999,11 @@ example :
       (∀ (w : List Bool) (out : Bool × Interaction.History),
         out ∈ ((Prover.ofHistoryFun (reply w)).run (V w) []).support →
         out.2.length ≤ vTime w ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        out.2.length ≤ 2 * Q w.length.log2 ∧
+        (∀ e ∈ out.2,
+          e.1.length ≤ Q w.length.log2 ∧ e.2.length ≤ Q w.length.log2) ∧
+        (out.2.map fun e => e.1.length + e.2.length).sum ≤ 2 * Q w.length.log2 ∧
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot w.length) ∧
       acceptProb (V [true, true]) (Prover.ofHistoryFun (reply [true, true])) = 1 ∧
       ∀ P : Prover Unit, acceptProb (V [false]) P ≤ 1 / 3 := by
@@ -1854,11 +2011,12 @@ example :
   have hD_sp : ComputableInSpaceWithOutput (fun _ : ℕ => (1 : ℕ)) encNat encNat
       fun n => (encNat n).length :=
     ComputableInSpaceWithOutput.const 1
-  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hPp, hPpm, hPt, hpC, hpT,
-      htot, hcomp, hsound⟩ :=
+  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hqb, hms, hPp, hPpm, hPt, hpC,
+      hpT, htot, hcomp, hsound⟩ :=
     exists_doublyEfficientGKR_of_mem_LogspaceUniformDepthClass (fun _ => 1)
       andFirstTwoLang_mem_LogspaceUniformDepthClass hD_pt hD_sp
-  exact ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hPp, hPpm, hPt, hpC, hpT, htot,
+  exact ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hqb, hms, hPp, hPpm, hPt, hpC,
+    hpT, htot,
     hcomp [true, true] (by simp [mem_andFirstTwoLang_iff]),
     fun P => hsound [false] (by simp [mem_andFirstTwoLang_iff]) P⟩
 
@@ -1871,6 +2029,8 @@ example :
       ComputesOracleInTimeOn encBits encBool vTime V ∧
       Cslib.PolynomiallyBounded Q ∧
       (∀ w, vTime w ≤ (w.length + 1) * Q w.length.log2) ∧
+      (∀ w, (V w).IsQueryBounded (Q w.length.log2)) ∧
+      (∀ w, (V w).QueriesSatisfy fun req => req.2.length ≤ Q w.length.log2) ∧
       Cslib.PolynomiallyBounded P_prov ∧ Monotone P_prov ∧
       Cslib.PolynomiallyBounded P_tot ∧
       ComputableInOWithOutput (fun ⟨w, h, msg⟩ => reply w h msg)
@@ -1879,7 +2039,11 @@ example :
       (∀ (w : List Bool) (out : Bool × Interaction.History),
         out ∈ ((Prover.ofHistoryFun (reply w)).run (V w) []).support →
         out.2.length ≤ vTime w ∧
-        (∑ k : Fin out.2.length, pTime (w, out.2.take k.val, (out.2[k.val]).1)) ≤
+        out.2.length ≤ Q w.length.log2 ∧
+        (∀ e ∈ out.2,
+          e.1.length ≤ Q w.length.log2 ∧ e.2.length ≤ Q w.length.log2) ∧
+        (out.2.map fun e => e.1.length + e.2.length).sum ≤ Q w.length.log2 ∧
+        (∑ k : Fin out.2.length, (pTime (w, out.2.take k.val, (out.2[k.val]).1) + 1)) ≤
           P_tot w.length) ∧
       (∀ suffix : List Bool,
         acceptProb (V (true :: true :: suffix))
@@ -1888,11 +2052,11 @@ example :
         acceptProb (V []) P ≤ 1 / 3 ∧
         acceptProb (V [true]) P ≤ 1 / 3 ∧
         acceptProb (V [true, false]) P ≤ 1 / 3) := by
-  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hPp, hPpm, hPt, hpC, hpT,
-      htot, hcomp, hsound⟩ :=
+  obtain ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hqb, hms, hPp, hPpm, hPt, hpC,
+      hpT, htot, hcomp, hsound⟩ :=
     exists_doublyEfficientGKR_of_mem_LogspaceUniformNCAll andFirstTwoLang_mem_LogspaceUniformNCAll
-  refine ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hPp, hPpm, hPt, hpC, hpT,
-    htot,
+  refine ⟨V, reply, vTime, Q, pTime, P_prov, P_tot, hV, hQ, hvTime, hqb, hms, hPp, hPpm, hPt, hpC,
+    hpT, htot,
     fun suffix => hcomp (true :: true :: suffix) (by simp [mem_andFirstTwoLang_iff]),
     fun P => ⟨hsound [] (by simp [mem_andFirstTwoLang_iff]) P,
       hsound [true] (by simp [mem_andFirstTwoLang_iff]) P,

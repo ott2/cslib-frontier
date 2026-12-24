@@ -16,20 +16,28 @@ import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Strict Oracle-PPT Certificate and Asymptotic `C = ∅` Gap-CDH Security for `2HashDH` UC OPRF
+# Strict Oracle-PPT Reduction Certificate and `C = ∅` Sampled Distinguishing-Advantage Step
+
+Intermediate step toward `#8377` and `#11047`: proves only the `Close`-like sampled
+distinguishing-advantage half at `C = ∅` for the call-bounded exact-sampling simulator `oprfSim`
+under a directly assumed `(absorbAdversary ∅ A Z).IsPPT`. Does not prove `oprfSim.IsPPT`,
+`oprfReal.IsPPT`, or `Computational.Witness` / `EmulatesOn` (which require replacing exact
+`ProbComp.uniform` sampling over `ZMod (F.order d)` and `(ZMod (F.order d))ˣ` with dyadic
+sampling).
 
 Certifies `oprfGapCDHRed` (`GapCDHReduction.lean`) as a uniform strict oracle-PPT Gap-CDH
 adversary via `isOraclePPTOn_oprfGuardedDrawRun` and `isOraclePPTOn_oprfExecWordHandler`, and
-deduces asymptotic `C = ∅` UC indistinguishability between `oprfReal` and
-`(foprf, compSim oprfSim A)` under `DecodablePrimeOrderGroupFamily.GapCDH` in this library's
-uniform strict-PPT pull-based programmable-RO UC word model.
+deduces negligible `C = ∅` sampled distinguishing advantage between `oprfReal` and
+`(foprf, compSim oprfSim A)` under `DecodablePrimeOrderGroupFamily.GapCDH`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.OPRF.isOraclePPTOn_oprfGapCDHRed`: uniform strict oracle-PPT
   efficiency certificate for `oprfGapCDHRed`.
-* `Cslib.Crypto.Protocols.UC.OPRF.negligible_sampled_advantage_oprf_empty_of_gapCDH`: asymptotic
-  `C = ∅` sampled UC indistinguishability under `DecodablePrimeOrderGroupFamily.GapCDH`.
+* `Cslib.Crypto.Protocols.UC.OPRF.negligible_sampled_advantage_oprf_empty_of_gapCDH`: `C = ∅`
+  sampled distinguishing-advantage step (toward `#8377` / `#11047`) under
+  `DecodablePrimeOrderGroupFamily.GapCDH` (without `oprfSim.IsPPT`, `oprfReal.IsPPT`, or
+  `Computational.EmulatesOn`).
 
 Original formalization for this library's local pull-based programmable-RO UC word model.
 -/
@@ -128,7 +136,7 @@ private theorem mem_support_ensureGapH1_len (F : DecodablePrimeOrderGroupFamily)
   | none =>
     supp_cases hm [hlu] with ⟨r₀, hr₀, rfl, rfl⟩
     have hrl : (encNat r).length ≤ (encNat (F.order d)).length :=
-      length_encNat_le_of_le (Nat.le_of_lt
+      length_encNat_mono (Nat.le_of_lt
         (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp κ d hr₀).2)
     enc_len
 
@@ -216,14 +224,14 @@ private theorem oprfGapStep_state_preserve (F : DecodablePrimeOrderGroupFamily) 
           dsimp only at htabInv htabL
           exact ⟨htabInv, by enc_len [encGapRedState_apply, oprfExecPayloadLen]⟩
         · supp_cases hstep [runWith_norm]
-          have hsucc := length_encNat_succ_le st.allowed
+          have hsucc := length_encNat_add_le st.allowed 1
           exact ⟨hst, by enc_len [encGapRedState_apply, oprfExecPayloadLen]⟩
       · cases xq <;> try exact hsame hstep
         cases hp : st.pending <;> simp only [hp] at hstep <;> try exact hsame hstep
         supp_cases hstep [runWith_norm, pmf_norm] with ⟨⟨r, h1'⟩, hr, rSim, hrSim, rfl⟩
         have hh1 := mem_support_ensureGapH1_len F hr
         have hrSimL : (encNat rSim).length ≤ (encNat (F.order inp.groupParameters)).length :=
-          length_encNat_le_of_le (Nat.le_of_lt
+          length_encNat_mono (Nat.le_of_lt
             (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp inp.secParam
               inp.groupParameters hrSim).2)
         exact ⟨hst, by enc_len [encGapRedState_apply, oprfExecPayloadLen, hp]⟩
@@ -231,7 +239,7 @@ private theorem oprfGapStep_state_preserve (F : DecodablePrimeOrderGroupFamily) 
       · rcases hp : st.pending with _ | p <;> simp only [hp] at hstep <;> try exact hsame hstep
         split_ifs at hstep <;> try exact hsame hstep
         supp_cases hstep [runWith_norm]
-        have hsucc := length_encNat_succ_le st.serverUsed
+        have hsucc := length_encNat_add_le st.serverUsed 1
         have hrl := length_smul_le_elemLenBound_of_isElem F (a := p.2) hlr.2
         exact ⟨hst, by enc_len [encGapRedState_apply, oprfExecPayloadLen, hp]⟩
       · rcases hp : st.pending with _ | p <;> simp only [hp] at hstep <;> try exact hsame hstep
@@ -318,12 +326,14 @@ theorem isOraclePPTOn_oprfGapCDHRed (F : DecodablePrimeOrderGroupFamily)
     dsimp only [oprfGapCDHRed, guard]
     split_ifs <;> simp_all
 
-/-! ### Asymptotic `C = ∅` UC security under `GapCDH` -/
+/-! ### `C = ∅` sampled distinguishing-advantage step (toward `#8377` / `#11047`) -/
 
-/-- Under `DecodablePrimeOrderGroupFamily.GapCDH`, `oprfReal` and `(foprf, compSim oprfSim A)`
-have negligible sampled distinguishing advantage when `C = ∅` (both parties honest), in this
-library's uniform strict-PPT pull-based programmable-RO UC word model, assuming every off-group
-`hashGroup d' x` query satisfies the `OPRFElemBoundedAt` cap `elemCap`. -/
+/-- Sampled distinguishing-advantage step at `C = ∅` (toward `#8377` / `#11047`): proves only
+the `Close`-like indistinguishability half between `oprfReal` and `(foprf, compSim oprfSim A)` for
+the call-bounded exact-sampling simulator `oprfSim` under
+`DecodablePrimeOrderGroupFamily.GapCDH`, a directly assumed `(absorbAdversary ∅ A Z).IsPPT`, and
+`OPRFElemBoundedAt` cap `elemCap`. Does not prove `oprfSim.IsPPT`, `oprfReal.IsPPT`, or
+`Computational.Witness` / `EmulatesOn` (exact `ProbComp.uniform` sampling is non-dyadic). -/
 theorem negligible_sampled_advantage_oprf_empty_of_gapCDH (F : DecodablePrimeOrderGroupFamily)
     (descDecoder : Decoder F.encDesc) (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ)
     (elemCap : ℕ → F.Desc → ℕ) {AdvQ AdvR : Type}

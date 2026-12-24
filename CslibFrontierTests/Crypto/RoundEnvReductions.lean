@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Computability.Probabilistic.CoinTape
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
 import CslibFrontier.Crypto.Protocols.MPC.BatchOT.SequentialSecurityPPT
 import CslibFrontier.Crypto.Protocols.MPC.Composition.HybridPPT.WordMachinery
@@ -78,6 +79,12 @@ A client of `Composition.ForallChallenge`, `composeRoundEnvProg`, `Protocol.real
   `ProtocolFamily.SemiHonestSecure.compose_seqBatchOT_fixedSchedule` on a zero-hypothesis
   concrete 1-round `SeqBatchOTSystem` over `noOracleWorld` with a non-constant choice-bit-reading
   PPT environment `Z`.
+* Family-indexed positive and negative witnesses for `ViewEncoding.lean`
+  (`isPPTOn_sampleSubCoins`, `isPPTOn_sampleCoins_compose`,
+  `isPPTOn_sampleCoins_randomizedWrapper`) and `semiHonestAdvantage_compose_le_sum_roundGame`:
+  a parameter-varying `coins := fun n => n` witness on `encUnary`, a non-dyadic `ZMod 3`
+  impossibility witness on `encUnit`, and an exponential `coins := fun n => 2 ^ n` impossibility
+  witness on `encUnary`.
 -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
@@ -325,25 +332,29 @@ example {Fn : Type} {Gs : Scheme Fn} (F : PrimeOrderGroupFamily) (setup : ℕ �
           (schedule (c n))) i) ×
       ((i : Fin 2) → List Bool) → ProbComp Bool)
     (n N : ℕ) (hN : (schedule (c n)).oracleRounds ≤ N) :=
-  advantage_bind_compose_seqBatchOT_maskedOT_le_sum_roundGame
+  advantage_bind_compose_seqBatchOT_maskedOTWith_le_sum_roundGame
     ((ProbComp.eval (setup n)).map Sum.inr) (c n).evaluatorLen
-    (fun _ : F.Desc => protocol Gs n (c n)) (fun d => F.kdfMask H d) (fun d => F.kdfMask H d)
-    (fun d => F.kdfPadsProb n d) (fun _ => noOracleWorld) (fun d => F.ddhOTProbProtocol n d)
-    (fun d => Sm n d) (fun d => S₂ n d) (fun _ => functionality Gs (c n)) (fun _ => T₁ n)
-    (fun _ => {1}) (x n) (D n) N (fun _ => hN)
+    (fun _ : F.Desc => protocol Gs n (c n)) (C := fun d => F.Carrier d × F.Carrier d)
+    (fun d => F.kdfMask H d) (fun d => F.kdfMask H d) (fun _ => id) (fun d => F.kdfPadsProb n d)
+    (fun _ => noOracleWorld) (fun d => F.ddhOTProbProtocol n d) (fun d => Sm n d)
+    (fun d => S₂ n d) (fun _ => functionality Gs (c n)) (fun _ => T₁ n) (fun _ => {1}) (x n)
+    (D n) N (fun _ => hN)
 
 /-- The real game of the plain-model family unfolds to the setup, the choice of the environment,
 the real joint distribution of the composed protocol with the fair-coin pads, and the guess. -/
 example {Fn : Type} {Gs : Scheme Fn} (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (H : F.Desc × List Bool → List Bool) (c : ℕ → Params Gs) (I : Finset (Fin 2))
-    (Z : Environment (kdfDDHProbFamily Gs F H c) I) (n : ℕ) :
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup I) (n : ℕ) :
     (kdfDDHProbFamily Gs F H c).realGame (fun _ _ => noOracleWorld) setup I Z n =
-      (setup n).bind fun d => (ProbComp.eval (Z.choose n d)).bind fun ch =>
-        (((protocol Gs n (c n)).compose fun _ =>
-          (seqBatchOT (c n).evaluatorLen (List Bool)).compose fun _ =>
-            (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)).compose fun _ =>
-              F.ddhOTProbProtocol n d).realJoint noOracleWorld I ch.inputs).bind fun r =>
-          ProbComp.eval (Z.guess n d ch.state r) :=
+      (setup n).bind fun d => open scoped Classical in
+        if hd : d ∈ (setup n).support then
+          (ProbComp.eval (Z.choose n d hd)).bind fun ch =>
+            (((protocol Gs n (c n)).compose fun _ =>
+              (seqBatchOT (c n).evaluatorLen (List Bool)).compose fun _ =>
+                (F.kdfMaskedOTProb H n d).compose fun _ =>
+                  F.ddhOTProbProtocol n d).realJoint noOracleWorld I ch.inputs).bind fun r =>
+              ProbComp.eval (Z.guess n d ch.state r)
+        else PMF.pure false :=
   rfl
 
 /-- The garbler bound for Yao's protocol in the plain model against an environment, for any setup
@@ -356,14 +367,14 @@ example {Fn : Type} {Gs : Scheme Fn}
       CoalitionSimulator (schedule (c n)) (Input (c n)) Coins (fun _ => List Bool) I)
     (Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
-      (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J)
+      MaskedOTBitCoins (OTOut (List Bool)) J)
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
       CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
         (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) {0})
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup {0})
     {n : ℕ} (hn : 0 < n)
     (hT₁ : T₁ n {0} = garblerSim Gs n (c n))
-    (hSm : ∀ d, Sm n d {0} = maskedOTSenderSim (F.kdfPadsProb n d))
+    (hSm : ∀ d, Sm n d {0} = maskedOTSenderSimWith (F.kdfPadBitsProb n d))
     (hS₂ : ∀ d, S₂ n d {0} = F.ddhOTSenderSimProb n d)
     (hH : ∀ d ∈ (setup n).support, ∀ r : F.Carrier d, (H (d, F.encode d r)).length = msgLen n)
     (hlabel : Gs.HasTokenLength n (c n).fn (msgLen n)) :=
@@ -688,7 +699,7 @@ example (Sub : ProtocolFamily 2) (E_Sub : SubProtocolEncoding Sub)
         output := E_Sub.output, query := fun _ => E_Sub.input, answer := fun _ => E_Sub.output
         coins₂ := fun _ => E_Sub.coins, received₂ := fun _ => E_Sub.received
         stepsPPT := passThroughStepsPPT E_Sub.desc E_Sub.input E_Sub.output }
-    (∀ (Z : Environment S.composedFamily I) (hZ : Z.IsPPT E.composedEncoding),
+    (∀ (Z : Environment S.composedFamily setup I) (hZ : Z.IsPPT E.composedEncoding),
       (S.composeRoundEnvToSubEnv E W₂ (fun _ => f₂)
         (fun _ J => if h : J = I then some (h ▸ S₂) else none) I
         ⟨fun _ => (ComputableInPolyTime.const (encUnit ())).isPPTOn.congr fun _ => by
@@ -870,8 +881,8 @@ example :
     let f₂ : FunctionalityFamily (boolPassThroughSystem.subFamily ()) :=
       fun _ _ => Functionality.ofDeterministic fun x i => x i
     let setup : ℕ → PMF Unit := fun _ => PMF.pure ()
-    let Z : Environment boolPassThroughSystem.composedFamily {1} :=
-      { choose := fun _ _ => pure ⟨fun i => decide (i = 1), []⟩
+    let Z : Environment boolPassThroughSystem.composedFamily setup {1} :=
+      { choose := fun _ _ _ => pure ⟨fun i => decide (i = 1), []⟩
         guess := fun _ _ _ r => pure (r.2 1) }
     boolPassThroughSystem.SubSimulatorsIsPPT boolPassThroughEnc {1} boolPassThroughSubSim ∧
     ∃ (hComp : boolPassThroughSystem.ComponentsPPT boolPassThroughEnc W₂ (fun _ => f₂))
@@ -879,24 +890,28 @@ example :
       (boolPassThroughSystem.composeRoundEnvToSubEnv boolPassThroughEnc W₂ (fun _ => f₂)
         (fun op J => some (boolPassThroughSubSim op J)) {1} hComp Z hZ 0 Nat.zero_lt_one).IsPPT
         (boolPassThroughEnc.subEncoding ()) ∧
-      ((setup 0).bind fun d =>
-          (ProbComp.eval ((boolPassThroughSystem.composeRoundEnvToSubEnv boolPassThroughEnc W₂
-            (fun _ => f₂) (fun op J => some (boolPassThroughSubSim op J)) {1} hComp Z hZ 0
-            Nat.zero_lt_one).choose 0 d)).bind fun ch =>
-            ((boolPassThroughSystem.sub () 0 d).realJoint (W₂ 0 d)
-              (boolPassThroughSystem.sc₁.nthSubCoalition {1} 0 Nat.zero_lt_one) ch.inputs).bind
-              fun r => ProbComp.eval ((boolPassThroughSystem.composeRoundEnvToSubEnv
-                boolPassThroughEnc W₂ (fun _ => f₂)
-                (fun op J => some (boolPassThroughSubSim op J)) {1} hComp Z hZ 0
-                Nat.zero_lt_one).guess 0 d ch.state r)) =
-        ((setup 0).bind fun d =>
-          (ProbComp.eval (Z.choose 0 d)).bind fun ch =>
-            (composeRoundEnv (boolPassThroughSystem.outer 0 d)
-              (boolPassThroughSystem.idealWorld (fun _ => f₂) 0 d) (W₂ 0 d)
-              (fun op => boolPassThroughSystem.sub op 0 d)
-              (fun op J => boolPassThroughSubSim op J 0 d) {1} ch.inputs
-              (Z.guess 0 d ch.state) 0).bind
-              (roundGame fun op J q => (boolPassThroughSystem.sub op 0 d).realJoint (W₂ 0 d) J q)) ∧
+      ((setup 0).bind fun d => open scoped Classical in
+          if hd : d ∈ (setup 0).support then
+            (ProbComp.eval ((boolPassThroughSystem.composeRoundEnvToSubEnv boolPassThroughEnc W₂
+              (fun _ => f₂) (fun op J => some (boolPassThroughSubSim op J)) {1} hComp Z hZ 0
+              Nat.zero_lt_one).choose 0 d hd)).bind fun ch =>
+              ((boolPassThroughSystem.sub () 0 d).realJoint (W₂ 0 d)
+                (boolPassThroughSystem.sc₁.nthSubCoalition {1} 0 Nat.zero_lt_one) ch.inputs).bind
+                fun r => ProbComp.eval ((boolPassThroughSystem.composeRoundEnvToSubEnv
+                  boolPassThroughEnc W₂ (fun _ => f₂)
+                  (fun op J => some (boolPassThroughSubSim op J)) {1} hComp Z hZ 0
+                  Nat.zero_lt_one).guess 0 d ch.state r)
+          else PMF.pure false) =
+        ((setup 0).bind fun d => open scoped Classical in
+          if hd : d ∈ (setup 0).support then
+            (ProbComp.eval (Z.choose 0 d hd)).bind fun ch =>
+              (composeRoundEnv (boolPassThroughSystem.outer 0 d)
+                (boolPassThroughSystem.idealWorld (fun _ => f₂) 0 d) (W₂ 0 d)
+                (fun op => boolPassThroughSystem.sub op 0 d)
+                (fun op J => boolPassThroughSubSim op J 0 d) {1} ch.inputs
+                (Z.guess 0 d ch.state) 0).bind
+                (roundGame fun op J q => (boolPassThroughSystem.sub op 0 d).realJoint (W₂ 0 d) J q)
+          else PMF.pure false) ∧
       boolPassThroughSystem.composedFamily.SemiHonestSecure W₂ f₂ setup {1}
         boolPassThroughEnc.composedEncoding := by
   intro W₂ f₂ setup Z
@@ -913,9 +928,9 @@ example :
     rw [hCoal hj]
     exact boolPassThroughSubSimPPT
   have hZ : Z.IsPPT boolPassThroughEnc.composedEncoding :=
-    { choose := (ComputableInPolyTime.const
+    { choose := (isPPTOn_encSupportedDesc_of_total (ComputableInPolyTime.const
           (encOut := encProd (encDPi boolPassThroughEnc.composedEncoding.input.enc) encBits)
-          (fun i : Fin 2 => decide (i = 1), [])).isPPTOn.congr fun _ => by
+          (fun i : Fin 2 => decide (i = 1), [])).isPPTOn).congr fun _ => by
         simp only [Z, ProbComp.eval_map, ProbComp.eval_pure, PMF.pure_map,
           Function.Embedding.refl_apply]
       guess := (boolPartyEnc.encAll_apply_polyTime
@@ -932,7 +947,7 @@ example :
       (fun op J => some (boolPassThroughSubSim op J)) {1} boolPassThroughCompPPT Z hZ 0
       Nat.zero_lt_one,
     boolPassThroughSystem.eval_composeRoundEnvToSubEnv_eq boolPassThroughEnc W₂ (fun _ => f₂)
-      boolPassThroughSubSim {1} hS₂ boolPassThroughCompPPT Z hZ 0 Nat.zero_lt_one setup 0
+      boolPassThroughSubSim {1} hS₂ boolPassThroughCompPPT setup Z hZ 0 Nat.zero_lt_one 0
       (fun d op J q => (boolPassThroughSystem.sub op 0 d).realJoint (W₂ 0 d) J q),
     ProtocolFamily.SemiHonestSecure.compose_fixedSchedule boolPassThroughSystem
       boolPassThroughEnc W₂ f₂ (fun _ => f₂) setup {1} boolPassThroughCompPPT
@@ -1168,20 +1183,22 @@ private theorem unitSeqBatchOTOuterSecure :
     rfl
 
 private noncomputable def unitSeqBatchOTEnv :
-    Environment unitSeqBatchOTSystem.composedFamily {1} where
-  choose _ _ := pure ⟨Fin.cases (fun _ _ => ()) (fun _ _ => true), []⟩
+    Environment unitSeqBatchOTSystem.composedFamily (fun _ => PMF.pure ()) {1} where
+  choose _ _ _ := pure ⟨Fin.cases (fun _ _ => ()) (fun _ _ => true), []⟩
   guess _ _ _ r := pure ((r.1 ⟨1, Finset.mem_singleton.mpr rfl⟩).input 0)
 
 private theorem unitSeqBatchOTEnv_isPPT :
     unitSeqBatchOTEnv.IsPPT unitSeqBatchOTEnc.composedEncoding := by
-  have hChoose : IsPPTOn (encProd encUnary encUnit)
+  have hChoose : IsPPTOn (encSupportedDesc unitSeqBatchOTEnc.composedEncoding
+      (fun _ => PMF.pure ()))
       (encProd (encDPi unitSeqBatchOTEnc.composedEncoding.input.enc) encBits)
-      (fun x => (fun c => (fun i => unitSeqBatchOTEnc.composedEncoding.input.rep x.1 x.2 i
-        (c.inputs i), c.state)) <$> unitSeqBatchOTEnv.choose x.1 x.2) :=
-    (ComputableInPolyTime.const
+      (fun x => (fun c => (fun i => unitSeqBatchOTEnc.composedEncoding.input.rep x.val.1 x.val.2 i
+        (c.inputs i), c.state)) <$> unitSeqBatchOTEnv.choose x.val.1 x.val.2 x.property) :=
+    (isPPTOn_encSupportedDesc_of_total (ComputableInPolyTime.const
+      (encIn := encProd encUnary encUnit)
       (encOut := encProd (encDPi unitSeqBatchOTEnc.composedEncoding.input.enc) encBits)
       (fun i : Fin 2 => unitSeqBatchOTEnc.composedEncoding.input.rep 0 () i
-        (Fin.cases (fun _ _ => ()) (fun _ _ => true) i), [])).isPPTOn.congr fun x => by
+        (Fin.cases (fun _ _ => ()) (fun _ _ => true) i), [])).isPPTOn).congr fun _ => by
       simp only [unitSeqBatchOTEnv, ProbComp.eval_map, ProbComp.eval_pure, PMF.pure_map]
       rfl
   have hV1 := (unitSeqBatchOTEnc.composedEncoding.view.encCoalition_apply_polyTime
@@ -1215,15 +1232,21 @@ example :
       unitSeqBatchOTOuterCoins unitOTSubRealPPT unitSeqBatchOTEnv unitSeqBatchOTEnv_isPPT 0
       Nat.zero_lt_one
     Zj.IsPPT E.singleOTEncoding ∧
-    ((setup 0).bind fun d => (ProbComp.eval (Zj.choose 0 d)).bind fun ch =>
-      ((S.sub 0 d).realJoint (W₂ 0 d) (S.sc₁.nthSubCoalition {1} 0 Nat.zero_lt_one)
-        ch.inputs).bind fun r => ProbComp.eval (Zj.guess 0 d ch.state r)) =
+    ((setup 0).bind fun d => open scoped Classical in
+        if hd : d ∈ (setup 0).support then
+          (ProbComp.eval (Zj.choose 0 d hd)).bind fun ch =>
+            ((S.sub 0 d).realJoint (W₂ 0 d) (S.sc₁.nthSubCoalition {1} 0 Nat.zero_lt_one)
+              ch.inputs).bind fun r => ProbComp.eval (Zj.guess 0 d ch.state r)
+        else PMF.pure false) =
       ((PMF.uniformOfFintype (Fin (dyadicSize (S.k 0)))).bind fun idx =>
         if idx.val < S.k 0 then
-          (setup 0).bind fun d => (ProbComp.eval (unitSeqBatchOTEnv.choose 0 d)).bind fun ch =>
-            (composeSeqBatchOTRoundEnv (S.k 0) (S.M 0 d) (S.outer 0 d) (W₂ 0 d) (S.sub 0 d)
-              (fun J => unitOTSubSim J 0 d) {1} ch.inputs (unitSeqBatchOTEnv.guess 0 d ch.state) 0
-              idx.val).bind (roundGame fun _ J q => (S.sub 0 d).realJoint (W₂ 0 d) J q)
+          (setup 0).bind fun d => open scoped Classical in
+            if hd : d ∈ (setup 0).support then
+              (ProbComp.eval (unitSeqBatchOTEnv.choose 0 d hd)).bind fun ch =>
+                (composeSeqBatchOTRoundEnv (S.k 0) (S.M 0 d) (S.outer 0 d) (W₂ 0 d) (S.sub 0 d)
+                  (fun J => unitOTSubSim J 0 d) {1} ch.inputs (unitSeqBatchOTEnv.guess 0 d ch.state)
+                  0 idx.val).bind (roundGame fun _ J q => (S.sub 0 d).realJoint (W₂ 0 d) J q)
+            else PMF.pure false
         else PMF.pure false) ∧
     Game.advantage (S.composedFamily.realGame W₂ setup {1} unitSeqBatchOTEnv 0)
         (S.composedFamily.idealGame f₂ setup {1} sim unitSeqBatchOTEnv 0) ≤
@@ -1248,8 +1271,8 @@ example :
       unitOTSubRealPPT unitSeqBatchOTEnv unitSeqBatchOTEnv_isPPT 0 Nat.zero_lt_one,
     unitSeqBatchOTSystem.eval_composeSeqBatchOTRoundEnvToSubEnv_eq unitSeqBatchOTEnc
       (fun _ _ => noOracleWorld) unitOTSubSim {1} (fun _ _ => unitOTSubSimPPT _)
-      unitSeqBatchOTOuterCoins unitOTSubRealPPT unitSeqBatchOTEnv unitSeqBatchOTEnv_isPPT 0
-      Nat.zero_lt_one (fun _ => PMF.pure ()) 0
+      unitSeqBatchOTOuterCoins unitOTSubRealPPT (fun _ => PMF.pure ()) unitSeqBatchOTEnv
+      unitSeqBatchOTEnv_isPPT 0 Nat.zero_lt_one 0
       (fun d _ q => unitOTProto.realJoint noOracleWorld _ q),
     unitSeqBatchOTSystem.advantage_compose_seqBatchOT_le_add_sum_subEnv unitSeqBatchOTEnc
       (fun _ _ => noOracleWorld) (fun _ _ => batchOTFunctionality 1 Unit)
@@ -1263,8 +1286,8 @@ example :
 private noncomputable def unitBatchOTEnv :
     Environment (seqBatchOTComposedFamily (Desc := Unit) (fun _ => 1) (fun _ _ => Unit)
       (fun _ _ => noOracleSpec) (fun _ _ => []) (fun _ _ _ => Unit)
-      (fun _ _ => unitOTProto)) {1} where
-  choose _ _ := pure ⟨Fin.cases (fun _ _ => ()) (fun _ _ => true), []⟩
+      (fun _ _ => unitOTProto)) (fun _ => PMF.pure ()) {1} where
+  choose _ _ _ := pure ⟨Fin.cases (fun _ _ => ()) (fun _ _ => true), []⟩
   guess _ _ _ r := pure ((r.1 ⟨1, Finset.mem_singleton.mpr rfl⟩).input 0)
 
 private theorem unitBatchOTEnv_isPPT :
@@ -1272,13 +1295,15 @@ private theorem unitBatchOTEnv_isPPT :
       unitOTMsgEnc unitPartyEnc unitPartyEnc).toEncoding := by
   let E := (batchSubEncoding (sub := fun _ _ => unitOTProto) (fun _ => 1) unitOTMsgEnc
     unitPartyEnc unitPartyEnc).toEncoding
-  have hChoose : IsPPTOn (encProd encUnary encUnit)
+  have hChoose : IsPPTOn (encSupportedDesc E (fun _ => PMF.pure ()))
       (encProd (encDPi E.input.enc) encBits)
-      (fun x => (fun c => (fun i => E.input.rep x.1 x.2 i (c.inputs i), c.state)) <$>
-        unitBatchOTEnv.choose x.1 x.2) :=
-    (ComputableInPolyTime.const (encOut := encProd (encDPi E.input.enc) encBits)
+      (fun x => (fun c => (fun i => E.input.rep x.val.1 x.val.2 i (c.inputs i), c.state)) <$>
+        unitBatchOTEnv.choose x.val.1 x.val.2 x.property) :=
+    (isPPTOn_encSupportedDesc_of_total (ComputableInPolyTime.const
+      (encIn := encProd encUnary encUnit)
+      (encOut := encProd (encDPi E.input.enc) encBits)
       (fun i : Fin 2 => E.input.rep 0 () i
-        (Fin.cases (fun _ _ => ()) (fun _ _ => true) i), [])).isPPTOn.congr fun x => by
+        (Fin.cases (fun _ _ => ()) (fun _ _ => true) i), [])).isPPTOn).congr fun _ => by
       simp only [unitBatchOTEnv, ProbComp.eval_map, ProbComp.eval_pure, PMF.pure_map]
       rfl
   have hV1 := (E.view.encCoalition_apply_polyTime
@@ -1309,17 +1334,23 @@ example :
       unitBatchOTEnv_isPPT
     subEnv.IsPPT (otSubEncoding (sub := fun _ _ => unitOTProto) unitOTMsgEnc unitPartyEnc
       unitPartyEnc).toEncoding ∧
-    ((setup 0).bind fun d => (ProbComp.eval (subEnv.choose 0 d)).bind fun ch =>
-      (unitOTProto.realJoint (W₂ 0 d) {1} ch.inputs).bind fun r =>
-        ProbComp.eval (subEnv.guess 0 d ch.state r)) =
+    ((setup 0).bind fun d => open scoped Classical in
+        if hd : d ∈ (setup 0).support then
+          (ProbComp.eval (subEnv.choose 0 d hd)).bind fun ch =>
+            (unitOTProto.realJoint (W₂ 0 d) {1} ch.inputs).bind fun r =>
+              ProbComp.eval (subEnv.guess 0 d ch.state r)
+        else PMF.pure false) =
       ((PMF.uniformOfFintype (Fin (dyadicSize (k 0)))).bind fun idx =>
         if idx.val < k 0 then
-          (setup 0).bind fun d => (ProbComp.eval (unitBatchOTEnv.choose 0 d)).bind fun ch =>
-            (composeRoundEnv (seqBatchOT (k 0) Unit) (otWorld Unit) (W₂ 0 d)
-                (fun _ => unitOTProto) (fun _ J => liftSingleOTSim unitOTMsgEnc
-                  (fun _ _ => unitOTProto) W₂ (unitOTSubSim {1}) J 0 d)
-                {1} ch.inputs (unitBatchOTEnv.guess 0 d ch.state) idx.val).bind
-              (roundGame fun _ J q => unitOTProto.realJoint (W₂ 0 d) J q)
+          (setup 0).bind fun d => open scoped Classical in
+            if hd : d ∈ (setup 0).support then
+              (ProbComp.eval (unitBatchOTEnv.choose 0 d hd)).bind fun ch =>
+                (composeRoundEnv (seqBatchOT (k 0) Unit) (otWorld Unit) (W₂ 0 d)
+                    (fun _ => unitOTProto) (fun _ J => liftSingleOTSim unitOTMsgEnc
+                      (fun _ _ => unitOTProto) W₂ (unitOTSubSim {1}) J 0 d)
+                    {1} ch.inputs (unitBatchOTEnv.guess 0 d ch.state) idx.val).bind
+                  (roundGame fun _ J q => unitOTProto.realJoint (W₂ 0 d) J q)
+            else PMF.pure false
         else PMF.pure false) ∧
     Game.advantage (fam.realGame W₂ setup {1} unitBatchOTEnv 0)
         (fam.idealGame (fun n _ => batchOTFunctionality (k n) Unit) setup {1}
@@ -1337,8 +1368,8 @@ example :
       (some (unitOTSubSim {1})) unitOTSubRealPPT unitBatchOTEnv unitBatchOTEnv_isPPT,
     eval_seqBatchOTSubEnv_eq (fun _ => 1) unitOTMsgEnc (fun _ _ => unitOTProto)
       (fun _ _ => noOracleWorld) unitPartyEnc unitPartyEnc {1} (unitOTSubSim {1})
-      (unitOTSubSimPPT {1}) unitOTSubRealPPT unitBatchOTEnv unitBatchOTEnv_isPPT
-      (fun _ => PMF.pure ()) 0 (fun _ J q => unitOTProto.realJoint noOracleWorld J q),
+      (unitOTSubSimPPT {1}) unitOTSubRealPPT (fun _ => PMF.pure ()) unitBatchOTEnv
+      unitBatchOTEnv_isPPT 0 (fun _ J q => unitOTProto.realJoint noOracleWorld J q),
     advantage_seqBatchOT_le_mul (fun _ => 1) unitOTMsgEnc (fun _ _ => unitOTProto)
       (fun _ _ => noOracleWorld) unitPartyEnc unitPartyEnc (fun _ => PMF.pure ()) {1}
       (unitOTSubSim {1}) (unitOTSubSimPPT {1}) unitOTSubRealPPT unitBatchOTEnv
@@ -1349,5 +1380,201 @@ example :
       (fun _ => PMF.pure ()) {1} unitOTSubRealPPT (unitOTSubSecure {1})⟩
 
 end SeqBatchOTPPT
+
+section ComposedCoinSamplersPPT
+
+open Turing.MultiTapeTM
+
+private abbrev boolPairSpec : MultiOracleSpec where
+  Op := Unit
+  arity _ := 2
+  Query _ _ := Bool
+  Answer _ _ := Bool
+
+private abbrev varWidthOuterSchedule : Schedule 2 boolPairSpec :=
+  [.oracle () (Function.Embedding.refl (Fin 2))]
+
+private def varWidthOuterBase (n : ℕ) :
+    Protocol 2 boolPairSpec varWidthOuterSchedule (fun _ => Bool × BitString n)
+      (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps := Steps.oracle (spec := boolPairSpec) (op := ())
+    (parties := Function.Embedding.refl (Fin 2))
+    (fun _ st => st.fst.fst) (Steps.done fun i st => st.snd i rfl)
+
+private def varWidthSubBase (n : ℕ) :
+    Protocol 2 noOracleSpec [] (fun _ => Bool × BitString n)
+      (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps := Steps.done fun _ st => st.fst.fst
+
+private def varWidthOuterPlain :
+    Protocol 2 boolPairSpec varWidthOuterSchedule (fun _ => Bool)
+      (fun _ => Unit) (fun _ => Bool) where
+  sampleCoins _ := pure ()
+  steps := Steps.oracle (spec := boolPairSpec) (op := ())
+    (parties := Function.Embedding.refl (Fin 2))
+    (fun _ st => st.fst) (Steps.done fun i st => st.snd i rfl)
+
+/-- Positive family-indexed witness on `encUnary` with scaling coin width `coins n = n`:
+`isPPTOn_sampleCoins_randomizedWrapper`, `isPPTOn_sampleSubCoins`, and
+`isPPTOn_sampleCoins_compose` certify one uniform strict-PPT machine across all `n : ℕ`, while
+the sampled coin space genuinely scales (`n = 0` vs `n = 2`). -/
+example (i : Fin 2) :
+    let encWrap (n : ℕ) : (BitString n × Unit) ↪ List Bool := encProd (encBitString n) encUnit
+    IsPPTOn encUnary encBits
+      (fun n : ℕ => encWrap n <$> ((varWidthOuterBase n).randomizedWrapper n).sampleCoins i) ∧
+    IsPPTOn encUnary (encList encBits)
+      (fun n : ℕ => Schedule.subCoinsWords (fun _ _ => encWrap n) varWidthOuterSchedule <$>
+        sampleSubCoins (fun _ => (varWidthSubBase n).randomizedWrapper n)
+          varWidthOuterSchedule i) ∧
+    IsPPTOn encUnary encBits
+      (fun n : ℕ =>
+        Schedule.encComposedCoins (encWrap n) (fun _ _ => encWrap n) <$>
+          (((varWidthOuterBase n).randomizedWrapper n).compose
+            fun _ => (varWidthSubBase n).randomizedWrapper n).sampleCoins i) ∧
+    (encWrap 0 (0, ())).length < (encWrap 2 (0, ())).length := by
+  have hOuter : ∀ j : Fin 2, IsPPTOn encUnary encBits
+      (fun n : ℕ => encProd (encBitString n) encUnit <$>
+        ((varWidthOuterBase n).randomizedWrapper n).sampleCoins j) := fun j =>
+    isPPTOn_sampleCoins_randomizedWrapper .id' varWidthOuterBase (fun _ _ => encUnit)
+      (fun k => (ComputableInPolyTime.const (encUnit ())).isPPTOn.congr fun n => by
+        simp [varWidthOuterBase, pmf_norm]) j
+  have hSub : ∀ (_ : Unit) (s : Fin 2), IsPPTOn encUnary encBits
+      (fun n : ℕ => encProd (encBitString n) encUnit <$>
+        ((varWidthSubBase n).randomizedWrapper n).sampleCoins s) := fun _ s =>
+    isPPTOn_sampleCoins_randomizedWrapper .id' varWidthSubBase (fun _ _ => encUnit)
+      (fun k => (ComputableInPolyTime.const (encUnit ())).isPPTOn.congr fun n => by
+        simp [varWidthSubBase, pmf_norm]) s
+  exact ⟨hOuter i,
+    isPPTOn_sampleSubCoins (fun n _ => (varWidthSubBase n).randomizedWrapper n)
+      (fun n _ _ => encProd (encBitString n) encUnit) hSub varWidthOuterSchedule i,
+    isPPTOn_sampleCoins_compose (fun n => (varWidthOuterBase n).randomizedWrapper n)
+      (fun n _ => (varWidthSubBase n).randomizedWrapper n)
+      (fun n _ => encProd (encBitString n) encUnit)
+      (fun n _ _ => encProd (encBitString n) encUnit) hOuter hSub i,
+    by decide⟩
+
+/-- Concrete instantiation of `semiHonestAdvantage_compose_le_sum_roundGame` on the 1-oracle-round
+composed protocol `varWidthOuterPlain.compose` over `(varWidthSubBase 1).randomizedWrapper 1`. -/
+example (S₁ : (I : Finset (Fin 2)) →
+      CoalitionSimulator varWidthOuterSchedule (fun _ => Bool) (fun _ => Unit) (fun _ => Bool) I)
+    (S₂ : (op : Unit) → (J : Finset (Fin 2)) →
+      CoalitionSimulator [] (fun _ => Bool) (fun _ => BitString 1 × Unit) (fun _ => Bool) J)
+    (x : Fin 2 → Bool)
+    (D : ((i : ({1} : Finset (Fin 2))) →
+        PartyView (fun _ => Bool)
+          (Schedule.ComposedCoins (fun _ _ => BitString 1 × Unit) (fun _ => Unit)
+            varWidthOuterSchedule)
+          (Schedule.compose (fun _ => ([] : Schedule 2 noOracleSpec)) varWidthOuterSchedule) i) ×
+        (Fin 2 → Bool) → ProbComp Bool) :
+    semiHonestAdvantage
+        (varWidthOuterPlain.compose fun _ => (varWidthSubBase 1).randomizedWrapper 1) noOracleWorld
+        (.ofDeterministic id) {1} (composeSim varWidthOuterPlain (S₁ {1}) S₂) x D ≤
+      semiHonestAdvantage varWidthOuterPlain (fun _ q => pure q)
+        (.ofDeterministic id) {1} (S₁ {1}) x
+        (composeDistinguisher varWidthOuterPlain S₂ {1} x D) +
+      Game.advantage
+        ((composeRoundEnv varWidthOuterPlain (fun _ q => pure q) noOracleWorld
+          (fun _ => (varWidthSubBase 1).randomizedWrapper 1) S₂ {1} x D 0).bind
+          (roundGame fun op J q => ProbComp.eval (idealJoint (fun q' => pure q') J (S₂ op J) q)))
+        ((composeRoundEnv varWidthOuterPlain (fun _ q => pure q) noOracleWorld
+          (fun _ => (varWidthSubBase 1).randomizedWrapper 1) S₂ {1} x D 0).bind
+          (roundGame fun _ J q =>
+            ((varWidthSubBase 1).randomizedWrapper 1).realJoint noOracleWorld J q)) := by
+  simpa only [Schedule.oracleRounds, Nat.zero_add, Finset.sum_range_one] using
+    semiHonestAdvantage_compose_le_sum_roundGame varWidthOuterPlain
+      (fun _ q => pure q) noOracleWorld (fun _ => (varWidthSubBase 1).randomizedWrapper 1)
+      S₂ {1} x D (.ofDeterministic id) S₁
+
+/-- Negative single-instance witness: even on `encUnit`, `IsPPTOn` requires finite-support dyadic
+(fair-coin) output probabilities and therefore excludes `ProbComp.uniform (ZMod 3)` for every
+encoding `enc3 : ZMod 3 ↪ List Bool`. -/
+example (enc3 : ZMod 3 ↪ List Bool) :
+    ¬ IsPPTOn encUnit enc3 (fun _ : Unit => ProbComp.uniform (ZMod 3)) := by
+  intro h
+  obtain ⟨_, _, _, machine, c, d, hm⟩ := h.exists_coin_machine
+  let L := c * ((encUnit ()).length + 1) ^ d
+  have heval := congrArg (fun p : PMF (List Bool) => p (enc3 0)) (hm ())
+  let S := Finset.univ.filter fun bs : Fin L → Bool =>
+    enc3 0 = machine.runClosedCoins (List.ofFn bs) (encUnit ())
+  have hL :
+      ((ProbComp.eval (ProbComp.uniform (ZMod 3))).map enc3) (enc3 0) = (3 : ENNReal)⁻¹ := by
+    rw [ProbComp.eval_uniform, PMF.map_apply]
+    simp only [enc3.injective.eq_iff, tsum_fintype, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte,
+      PMF.uniformOfFintype_apply, ZMod.card, Nat.cast_ofNat]
+  have hR : ((BitString.uniformList L).map
+      (fun coins => machine.runClosedCoins coins (encUnit ()))) (enc3 0) =
+      (S.card : ENNReal) * ((2 ^ L : ℕ) : ENNReal)⁻¹ := by
+    rw [BitString.uniformList, PMF.map_comp, PMF.map_apply]
+    simp only [Function.comp_apply, PMF.uniformOfFintype_apply, tsum_fintype, Fintype.card_fun,
+      Fintype.card_fin, Fintype.card_bool, S, ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
+  rw [hL, hR] at heval
+  have hmul : ((2 ^ L : ℕ) : ENNReal) = ((3 * S.card : ℕ) : ENNReal) := by
+    have h1 := congrArg (fun x : ENNReal => (3 : ENNReal) * ((2 ^ L : ℕ) : ENNReal) * x) heval
+    have h30 : (3 : ENNReal) ≠ 0 := by norm_num
+    have h3t : (3 : ENNReal) ≠ ⊤ := by norm_num
+    have h20 : ((2 ^ L : ℕ) : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr (by positivity)
+    have h2t : ((2 ^ L : ℕ) : ENNReal) ≠ ⊤ := ENNReal.natCast_ne_top _
+    calc ((2 ^ L : ℕ) : ENNReal)
+        = (3 : ENNReal) * (3 : ENNReal)⁻¹ * ((2 ^ L : ℕ) : ENNReal) := by
+          rw [ENNReal.mul_inv_cancel h30 h3t, one_mul]
+      _ = (3 : ENNReal) * ((2 ^ L : ℕ) : ENNReal) * (3 : ENNReal)⁻¹ := by ring
+      _ = (3 : ENNReal) * ((2 ^ L : ℕ) : ENNReal) *
+          ((S.card : ENNReal) * ((2 ^ L : ℕ) : ENNReal)⁻¹) := h1
+      _ = (3 : ENNReal) * (S.card : ENNReal) *
+          (((2 ^ L : ℕ) : ENNReal) * ((2 ^ L : ℕ) : ENNReal)⁻¹) := by ring
+      _ = ((3 * S.card : ℕ) : ENNReal) := by
+          rw [ENNReal.mul_inv_cancel h20 h2t, mul_one, Nat.cast_mul, Nat.cast_ofNat]
+  have hdvd : 3 ∣ 2 ^ L := ⟨S.card, Nat.cast_injective hmul⟩
+  exact absurd (Nat.Prime.dvd_of_dvd_pow (by decide : Nat.Prime 3) hdvd) (by decide)
+
+/-- Negative family-level witness: `randomizedWrapper (2 ^ n)` (which passed per-instance `encUnit`
+via `ComputableInPolyTime.const (2 ^ n)`) is refuted on `encUnary`, because `2 ^ n` is not
+polynomial-time computable in unary and exceeds every polynomial output-length bound. -/
+example :
+    ¬ IsPPTOn encUnary encBits
+      (fun n : ℕ => encProd (encBitString (2 ^ n)) encUnit <$>
+        (((varWidthSubBase (2 ^ n)).randomizedWrapper (2 ^ n)).sampleCoins 0)) := by
+  intro h
+  obtain ⟨c, d, hlen⟩ := h.length_le
+  let a := c + d + 1
+  let r := 2 * a + 2
+  let n := 2 ^ r
+  have hout :
+      2 ^ n ≤ (encProd (encBitString (2 ^ n)) encUnit ((0 : BitString (2 ^ n)), ())).length := by
+    refine (le_trans ?_ (length_le_encProd_left (encBitString (2 ^ n)) encUnit (0, ())))
+    simp [encBitString_apply]
+  have hsupp : encProd (encBitString (2 ^ n)) encUnit ((0 : BitString (2 ^ n)), ()) ∈
+      (ProbComp.eval (encProd (encBitString (2 ^ n)) encUnit <$>
+        (((varWidthSubBase (2 ^ n)).randomizedWrapper (2 ^ n)).sampleCoins 0))).support := by
+    simp [Protocol.randomizedWrapper, varWidthSubBase, pmf_norm]
+  have hpoly : 2 ^ n ≤ c * (n + 1) ^ d := by
+    refine hout.trans ?_
+    simpa only [encBits_apply, encUnary_apply, List.length_replicate] using hlen n _ hsupp
+  have hlt : c * (n + 1) ^ d < 2 ^ n := by
+    have ha : a + 1 ≤ 2 ^ a := Nat.succ_le_of_lt a.lt_two_pow_self
+    have hb : 2 * a + 3 ≤ 2 ^ (a + 2) := by
+      calc 2 * a + 3 ≤ 4 * (a + 1) := by omega
+        _ ≤ 4 * 2 ^ a := Nat.mul_le_mul_left 4 ha
+        _ = 2 ^ (a + 2) := by rw [Nat.pow_add]; ring
+    have hexp : r + (r + 1) * d ≤ n := by
+      calc r + (r + 1) * d ≤ (r + 1) * (d + 1) := by nlinarith
+        _ ≤ (2 * a + 3) * (a + 1) := Nat.mul_le_mul (by omega) (by omega)
+        _ ≤ 2 ^ (a + 2) * 2 ^ a := Nat.mul_le_mul hb ha
+        _ = 2 ^ r := by rw [← Nat.pow_add]; congr 1; omega
+    have hn1 : n + 1 ≤ 2 ^ (r + 1) :=
+      calc 2 ^ r + 1 ≤ 2 ^ r + 2 ^ r := Nat.add_le_add_left Nat.one_le_two_pow _
+        _ = 2 ^ (r + 1) := by rw [Nat.pow_succ]; ring
+    have hc : c < 2 ^ r := lt_of_lt_of_le (by omega : c < r) (Nat.le_of_lt r.lt_two_pow_self)
+    have hpos : 0 < (2 ^ (r + 1)) ^ d := by positivity
+    calc c * (n + 1) ^ d
+        ≤ c * (2 ^ (r + 1)) ^ d := Nat.mul_le_mul_left c (Nat.pow_le_pow_left hn1 d)
+      _ < 2 ^ r * (2 ^ (r + 1)) ^ d := Nat.mul_lt_mul_of_pos_right hc hpos
+      _ = 2 ^ (r + (r + 1) * d) := by rw [← Nat.pow_mul, ← Nat.pow_add]
+      _ ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hexp
+  omega
+
+end ComposedCoinSamplersPPT
 
 end CslibFrontierTests.Crypto.RoundEnvReductions

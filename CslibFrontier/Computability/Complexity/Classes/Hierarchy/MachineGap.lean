@@ -16,14 +16,12 @@ public import Mathlib.Computability.Partrec
 public import Mathlib.Order.Filter.AtTopBot.Defs
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.Space
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.Time
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.IterateWhile
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Constructible
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BoundedSearch
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.Partrec
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelComp
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.TotalComputability
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PolySpace
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
@@ -49,7 +47,7 @@ the machine classes `DTIME encBits t` and `DSPACE encBits s` absorb arbitrary af
 
 1. **Internal `MultiTapeTM` `IsComputable` loop and search combinators:** combining
    `ComputableInOWithOutput.ite` and `Internal.TotalComputability.normalizedMachine` with
-   `CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.IterateWhile` provides
+   `CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.KernelIterateWhile` provides
    arbitrary-output conditionals, trajectory-terminating unbounded iteration, unbounded
    minimalization (`Nat.find`), and Mathlib `Computable` export via `Primrec.list_foldr_nat_bit`.
 2. **Time gap (`exists_dtime_gap₂`, `exists_dtime_gap`):** for every computable stretch

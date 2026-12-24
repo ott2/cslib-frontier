@@ -41,9 +41,10 @@ Word-RAM realization layer ([BenderFarachColtonKuszmaulKuszmaul2024], Sections 4
   `FastEpochInvGen` preservation bridge for committing a completed shadow B+-tree slice.
 * `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.shadow_tiers_preserve`,
   `shadow_owned_mem_bounds`, `shadow_owned_mem_tryBound`, `extractFastMeta_congr_bt`,
-  `shadow_frame_preserves`, `shadow_cur_old_preserves`, `shadow_bt_complete_preserves`,
-  `writeBktLane_step`: cross-region frame, metadata-congruence, and bucket-lane step bridges
-  shared with deamortized shadow compaction and candidate salt-search transitions.
+  `shadow_bp_congr`, `shadow_trie_congr`, `shadow_frame_preserves`, `shadow_cur_old_preserves`,
+  `shadow_bt_complete_preserves`, `writeBktLane_step`: cross-region frame, metadata-congruence,
+  and bucket-lane step bridges shared with deamortized shadow compaction and candidate
+  salt-search transitions.
 
 ## Implementation notes
 
@@ -310,7 +311,9 @@ private theorem shadow_bp_meta_bounds {fl : FastEpochLayout} {w fr : ℕ} (hv : 
   exact ⟨by wram_omega, by wram_omega, by wram_omega, by wram_omega, by wram_omega,
     by wram_omega, by wram_omega, by wram_omega⟩
 
-private theorem shadow_bp_congr {fl : FastEpochLayout} {w : ℕ} {bp : BlockPoolState}
+/-- Shared cross-region bridge preserving `BlockPoolRep` across any modification
+`Memory.Modifies S s t` bounded by `TrySaltMemBound fl` that preserves `BktSlotsPres fl 5`. -/
+theorem shadow_bp_congr {fl : FastEpochLayout} {w : ℕ} {bp : BlockPoolState}
     {S : Set ℕ} {s t : Memory.State} (hv : fl.Valid w s.frontier) (hcv : bp.CoreValid)
     (hS : ∀ a ∈ S, TrySaltMemBound fl a) (hmod : Memory.Modifies S s t)
     (hslots : BktSlotsPres fl 5 s.mem t.mem) (hrep : BlockPoolRep fl.mp bp s.mem) :
@@ -374,7 +377,9 @@ private theorem shadow_bp_congr {fl : FastEpochLayout} {w : ℕ} {bp : BlockPool
       tailOwnerBkt := fun t h => hto_rd (hrep.tailOwnerBkt t h) (hto h).1,
       tailOwnerRing := fun t h => hto_rd (hrep.tailOwnerRing t h) (hto h).2 }
 
-private theorem shadow_trie_congr {fl : FastEpochLayout} {w : ℕ}
+/-- Shared cross-region bridge preserving both `BufTrie` memory representations across any
+modification `Memory.Modifies S s t` bounded by `TrySaltMemBound fl`. -/
+theorem shadow_trie_congr {fl : FastEpochLayout} {w : ℕ}
     {S : Set ℕ} {s t : Memory.State} (hv : fl.Valid w s.frontier)
     (hS : ∀ a ∈ S, TrySaltMemBound fl a) (hmod : Memory.Modifies S s t) :
     ∀ (r : ℕ) (tr : BufTrie), (fl.trieL.toBufRt r).MemRep tr s.mem →
@@ -384,20 +389,7 @@ private theorem shadow_trie_congr {fl : FastEpochLayout} {w : ℕ}
       rw [← hv.w_eq]
       exact hv.io_valid.hw : 0 < (fl.trieL.toBufRt r).w)
     (fun a ha => by
-      have ht_bds : (fl.metaBase + 32 ≤ a ∧ a < fl.metaBase + 36) ∨
-          (fl.metaBase + offTrieChild fl.c fl.w fl.N 0 ≤ a ∧
-            a < fl.metaBase + offPageDir fl.c fl.w fl.N) := by
-        simp only [BufRt.ownedSet, BufRt.hdrSet, BufRt.childSet, BufRt.metaSet, BufRt.itemsSet,
-          BufRt.seg, BufRt.childEntries, BufRt.metaEntries, BufRt.itemsEntries,
-          EpochTrieLayout.toBufRt, FastEpochLayout.trieL, epochTrieLayout, Set.mem_union,
-          Set.mem_insert_iff, Set.mem_singleton_iff, Set.mem_Ico] at ha
-        split_ifs at ha
-        all_goals
-          rcases ha with ((ha | ha) | ha) | ha
-          · rcases ha with rfl | rfl <;> exact Or.inl ⟨by omega, by omega⟩
-          all_goals
-            dsimp only [offTrieItem, offTrieNode, offTrieChild] at ha
-            exact Or.inr ⟨by wram_omega, by wram_omega⟩
+      have ht_bds := fl.trie_owned_bounds r a ha
       have hord : 36 ≤ offBktMeta fl.c fl.w fl.N ∧
           offBktMeta fl.c fl.w fl.N ≤ offSlabDir fl.c fl.w fl.N ∧
           offSlabDir fl.c fl.w fl.N ≤ offBTreeMeta fl.c fl.w fl.N ∧
@@ -775,8 +767,7 @@ theorem shadow_cur_old_preserves
         ∃ u : Fin fl.U, fpReducedKey fl.c fl.U fl.N θ_fp u = rk ∧
           fastKeyAt fl bp θ_bkt t.mem b loc = u.val)
     else mapOld = (fun _ => none) ∧ (extractFastMeta fl t.mem).tryAct = 0 ∧
-      ClearableBufTrie oldTr ∧ oldTr.nodeAlloc ≤ max 1 ((1 + cTabWhp fl.c * qEpochWhp fl.N) -
-        4 * (cTabWhp fl.c + 2) * ((extractFastMeta fl t.mem).subStep - qEpochWhp fl.N / 2))) := by
+      FastOldClearBound fl (extractFastMeta fl t.mem).subStep oldTr) := by
   have hcur := htiers.cur_tier
   refine ⟨⟨hcb.symm ▸ htr' _ curTr hcur.mem_rep, hcur.valid, fun rk b' loc' hm =>
       let ⟨hb', hl', u', hrk', hk'⟩ := hcur.sound rk b' loc' hm

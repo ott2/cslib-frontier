@@ -35,11 +35,14 @@ arithmetic operations on unary-encoded natural numbers. Linear-time division by 
 * `Turing.MultiTapeTM.ComputableInPolyTime.unary_ceilQuarter` computes the ceiling fourth root.
 * `Turing.MultiTapeTM.ComputableInPolyTime.two_pow_unary`: compute `2 ^ f a` in unary when
   `2 ^ f a` is polynomially bounded in the input encoding length.
+* `Turing.MultiTapeTM.ComputableInPolyTime.unary_casesOn`: a case split on a unary natural.
 -/
 
 public section
 
 namespace Turing.MultiTapeTM
+
+open Cslib.ForMathlib.Nat (ceilQuarter ceilQuarter_le_self le_ceilQuarter_pow)
 
 /-- Integer `q`-th root `Nat.nthRoot` of computed unary natural numbers is computable in
 polynomial time with unary output. When `q a = 0`, `Nat.nthRoot 0 (n a) = 1 ≤ n a + 1`; when
@@ -60,7 +63,7 @@ theorem ComputableInPolyTime.unary_nthRoot' {α : Type} {input : α ↪ List Boo
 /-- The ceiling fourth root on unary input is computable in polynomial time by finding the
 first fourth power at least as large as the input. -/
 theorem ComputableInPolyTime.unary_ceilQuarter :
-    ComputableInPolyTime Nat.ceilQuarter encUnary encUnary := by
+    ComputableInPolyTime ceilQuarter encUnary encUnary := by
   open ComputableInPolyTime in
   have h := findIdxWithInput (pred := fun n j : ℕ => decide (n ≤ j ^ 4))
     (range.comp (unary_add' (id' (encIn := encUnary)) (const 1)))
@@ -69,9 +72,9 @@ theorem ComputableInPolyTime.unary_ceilQuarter :
   intro n
   congr 1
   symm
-  apply (List.findIdx_eq (by simpa using Nat.lt_succ_of_le (Nat.ceilQuarter_le_self n))).2
+  apply (List.findIdx_eq (by simpa using Nat.lt_succ_of_le (ceilQuarter_le_self n))).2
   simp only [Function.comp_apply, List.getElem_range, decide_eq_true_eq, decide_eq_false_iff_not]
-  exact ⟨Nat.le_ceilQuarter_pow n, fun j hj => Nat.find_min (p := fun r => n ≤ r ^ 4) _ hj⟩
+  exact ⟨le_ceilQuarter_pow n, fun j hj => Nat.find_min (p := fun r => n ≤ r ^ 4) _ hj⟩
 
 /-- Compute `2 ^ f a` in unary when `2 ^ f a` is polynomially bounded in the input length. -/
 theorem ComputableInPolyTime.two_pow_unary {α : Type} {input : α ↪ List Bool} {f : α → ℕ}
@@ -82,5 +85,20 @@ theorem ComputableInPolyTime.two_pow_unary {α : Type} {input : α ↪ List Bool
   obtain ⟨c, d, hle⟩ := hbudget.exists_le
   have hlen := encoding_length input
   exact binary_to_unary_bounded (binary_two_pow.comp hf) (by fun_prop) hle
+
+/-- A case split on a natural given in unary is polynomial-time when both branches are. The
+successor branch reads the predecessor in unary. -/
+theorem ComputableInPolyTime.unary_casesOn {α β : Type} {input : α ↪ List Bool}
+    {encB : β ↪ List Bool} {n : α → ℕ} {fZero : α → β} {fSucc : α → ℕ → β}
+    (hn : ComputableInPolyTime n input encUnary)
+    (hZero : ComputableInPolyTime fZero input encB)
+    (hSucc : ComputableInPolyTime (fun p : α × ℕ => fSucc p.1 p.2) (encProd input encUnary)
+      encB) :
+    ComputableInPolyTime (fun a => Nat.casesOn (n a) (fZero a) (fSucc a)) input encB := by
+  have h := ite_decide (decide_eq' hn (const 0)) hZero
+    (hSucc.comp (id'.prod (unary_sub' hn (const 1))))
+  exact h.of_enc_eq fun a => by
+    dsimp only [Function.comp_apply]
+    cases n a <;> simp
 
 end Turing.MultiTapeTM

@@ -9,19 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.ProofSystem.Interpolation
-import CslibFrontier.Computability.Circuit.Encoding.Evaluation
+public import CslibFrontier.Logics.Propositional.Resolution.Interpolation.MonotoneExtraction
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Size
-import CslibFrontier.Foundations.Data.List.EraseDups
-import CslibFrontier.Logics.Propositional.CNF.PolyTime
-import CslibFrontier.Logics.Propositional.Resolution.Interpolation.Extraction
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -42,12 +31,17 @@ multiplicity blowup on DAG proofs. Conversely, every accepted bitstring yields a
 refutation with polynomially many lines (`isProof_of_checkCert`,
 `exists_refutableInSize_of_proofSystem`).
 
-We prove three unconditional structural properties of `Resolution.proofSystem`:
+We prove four unconditional structural properties of `Resolution.proofSystem`:
 1. **Uniform polynomial-time interpolation** (`proofSystem_hasPolyTimeInterpolation`), extracting
    De Morgan Craig interpolant circuits directly from `ProofCert` lines in polynomial time
-   (four gates per line) [Krajíček][Krajicek1997], [Pudlák][Pudlak1997].
+   (four gates per line) [Krajíček][Krajicek1997], [Pudlák, Theorem 1][Pudlak1997].
 2. **Non-uniform feasible interpolation** (`proofSystem_hasFeasibleInterpolation`).
-3. **Closure under restrictions** (`proofSystem_closedUnderRestrictions`), bounding restricted
+3. **Uniform polynomial-time monotone interpolation** (`certMonotoneInterpolantCode`,
+   `computableInPolyTime_certMonotoneInterpolantCode`, `ofCode_certMonotoneInterpolantCode`,
+   `exists_polyTime_monotoneInterpolant_proofSystem`), extracting two-gate-per-line monotone
+   interpolant circuits directly from deduplicated `ProofCert`s when shared variables occur only
+   positively in `I.left` or only negatively in `I.right` [Pudlák, Theorem 2][Pudlak1997].
+4. **Closure under restrictions** (`proofSystem_closedUnderRestrictions`), bounding restricted
    certificates polynomially via proof restriction (`CNF.IsProof.restrictBy`) and polynomial-size
    deduplicated compilation (`exists_proof_of_refutableInSize`).
 
@@ -61,6 +55,8 @@ We prove three unconditional structural properties of `Resolution.proofSystem`:
   deduplicating resolution verifier.
 * `Cslib.Logic.PL.Resolution.proofSystem`: canonical Cook–Reckhow resolution proof system on
   `UNSAT`.
+* `Cslib.Logic.PL.Resolution.certMonotoneInterpolantCode`: two-gate-per-line monotone interpolant
+  code extracted directly from a deduplicated `Resolution.ProofCert`.
 
 ## Main results
 
@@ -78,6 +74,12 @@ We prove three unconditional structural properties of `Resolution.proofSystem`:
 * `Cslib.Logic.PL.Resolution.proofSystem_hasPolyTimeInterpolation`,
   `Cslib.Logic.PL.Resolution.proofSystem_hasFeasibleInterpolation`: unconditional uniform and
   non-uniform feasible interpolation for `Resolution.proofSystem` [Krajicek1997], [Pudlak1997].
+* `Cslib.Logic.PL.Resolution.length_certMonotoneInterpolantCode`,
+  `Cslib.Logic.PL.Resolution.computableInPolyTime_certMonotoneInterpolantCode`,
+  `Cslib.Logic.PL.Resolution.ofCode_certMonotoneInterpolantCode`,
+  `Cslib.Logic.PL.Resolution.exists_polyTime_monotoneInterpolant_proofSystem`: deduplicated
+  polynomial-time monotone feasible interpolation on `Resolution.ProofCert` and
+  `Resolution.proofSystem` [Pudlak1997].
 * `Cslib.Logic.PL.Resolution.proofSystem_closedUnderRestrictions`: unconditional polynomial-size
   closure under arbitrary partial assignments for `Resolution.proofSystem`.
 
@@ -222,122 +224,15 @@ multiplicities never blow up along DAG derivations. -/
 @[fun_prop]
 theorem computableInPolyTime_checkCert :
     ComputableInPolyTime checkCert encProofCert encBool := by
-  have hvalid : ComputableInPolyTime
-      (fun q : ProofCert × (ResLine × ℕ) =>
-        let ⟨cert, ⟨entry, idx⟩⟩ := q
-        validLineAt cert.formula cert.lines entry idx)
-      (encProd encProofCert (encProd encResLine encUnary)) encBool := by
-    unfold validLineAt
-    realize_ppt
-  unfold checkCert
-  exact bool_and' (allWithInput (by realize_ppt) hvalid) (by realize_ppt)
+  unfold checkCert validLineAt
+  realize_ppt
 
 /-! ### Soundness, literal invariants, and polynomial bit-length bounds -/
 
-private theorem exists_rawClauses_prefix {φ : CNF ℕ} {lines : List ResLine}
-    (hval : ∀ p ∈ lines.zipIdx, validLineAt φ lines p.1 p.2 = true) :
-    ∀ k (hk : k ≤ lines.length),
-      ∃ (raw : List (Clause ℕ)) (hlen : raw.length = k),
-        φ.IsProof raw.reverse ∧
-        ∀ j (hj : j < k),
-          (∀ l, l ∈ raw[j]'(by omega) ↔ l ∈ (lines[j]'(by omega)).clause) ∧
-          match (lines[j]'(by omega)).rule with
-          | none => raw[j]'(by omega) = (lines[j]'(by omega)).clause ∧
-              (lines[j]'(by omega)).clause ∈ φ
-          | some r =>
-            ∃ (h₁ : r.leftIdx < j) (h₂ : r.rightIdx < j),
-              (r.pivot, true) ∈ raw[r.leftIdx]'(by omega) ∧
-              (r.pivot, false) ∈ raw[r.rightIdx]'(by omega) ∧
-              raw[j]'(by omega) =
-                (raw[r.leftIdx]'(by omega)).resolvent (raw[r.rightIdx]'(by omega)) r.pivot := by
-  intro k hk
-  induction k with
-  | zero => exact ⟨[], rfl, .nil, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
-  | succ k ih =>
-    have hklt : k < lines.length := Nat.lt_of_succ_le hk
-    obtain ⟨raw, hlen, hpf, hspec⟩ := ih (Nat.le_of_lt hklt)
-    have hv := hval (lines[k], k)
-      (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hklt))
-    unfold validLineAt at hv
-    cases hrule : lines[k].rule with
-    | none =>
-      rw [hrule, decide_eq_true_eq] at hv
-      let raw' := raw ++ [lines[k].clause]
-      have hlen' : raw'.length = k + 1 := by simp [raw', hlen]
-      refine ⟨raw', hlen', ?_, fun j hj => ?_⟩
-      · simpa only [raw', List.reverse_append, List.reverse_singleton, List.singleton_append]
-          using hpf.mem hv
-      · rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hlt | hj_eq
-        · have hget (i : ℕ) (hi : i < k) : raw'[i]'(by omega) = raw[i]'(by omega) :=
-            List.getElem_append_left (by omega)
-          obtain ⟨hiff, hmatch⟩ := hspec j hlt
-          refine ⟨by simpa only [hget j hlt] using hiff, ?_⟩
-          cases hrule_j : (lines[j]'(by omega)).rule with
-          | none =>
-            rw [hrule_j] at hmatch
-            simpa only [hget j hlt] using hmatch
-          | some r =>
-            rw [hrule_j] at hmatch
-            obtain ⟨h₁, h₂, hp₁, hp₂, heq⟩ := hmatch
-            exact ⟨h₁, h₂, by simpa only [hget _ (h₁.trans hlt)] using hp₁,
-              by simpa only [hget _ (h₂.trans hlt)] using hp₂,
-              by simpa only [hget j hlt, hget _ (h₁.trans hlt), hget _ (h₂.trans hlt)] using heq⟩
-        · subst hj_eq
-          have hlast : raw'[j]'(by omega) = lines[j].clause := by
-            simp [raw', hlen]
-          refine ⟨fun _ => by simp only [hlast], ?_⟩
-          rw [hrule]
-          exact ⟨hlast, hv⟩
-    | some r =>
-      rw [hrule] at hv
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
-      obtain ⟨⟨⟨⟨hi₁, hi₂⟩, hv₁⟩, hv₂⟩, hres⟩ := hv
-      have hi₁_lt : r.leftIdx < lines.length := hi₁.trans hklt
-      have hi₂_lt : r.rightIdx < lines.length := hi₂.trans hklt
-      have hc₁_eq : (lines.getD r.leftIdx default).clause = lines[r.leftIdx].clause := by
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₁_lt, Option.getD_some]
-      have hc₂_eq : (lines.getD r.rightIdx default).clause = lines[r.rightIdx].clause := by
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₂_lt, Option.getD_some]
-      rw [hc₁_eq] at hv₁ hres
-      rw [hc₂_eq] at hv₂ hres
-      have hiff₁ := (hspec r.leftIdx hi₁).1
-      have hiff₂ := (hspec r.rightIdx hi₂).1
-      have hr₁ : (r.pivot, true) ∈ raw[r.leftIdx]'(by omega) := (hiff₁ _).2 hv₁
-      have hr₂ : (r.pivot, false) ∈ raw[r.rightIdx]'(by omega) := (hiff₂ _).2 hv₂
-      let newC := (raw[r.leftIdx]'(by omega)).resolvent (raw[r.rightIdx]'(by omega)) r.pivot
-      let raw' := raw ++ [newC]
-      have hlen' : raw'.length = k + 1 := by simp [raw', hlen]
-      have hget (i : ℕ) (hi : i < k) : raw'[i]'(by omega) = raw[i]'(by omega) :=
-        List.getElem_append_left (by omega)
-      refine ⟨raw', hlen', ?_, fun j hj => ?_⟩
-      · have hm₁ : raw[r.leftIdx]'(by omega) ∈ raw.reverse :=
-          List.mem_reverse.2 (List.getElem_mem (by omega))
-        have hm₂ : raw[r.rightIdx]'(by omega) ∈ raw.reverse :=
-          List.mem_reverse.2 (List.getElem_mem (by omega))
-        simpa only [raw', newC, List.reverse_append, List.reverse_singleton, List.singleton_append]
-          using hpf.resolvent r.pivot hm₁ hm₂ hr₁ hr₂
-      · rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hlt | hj_eq
-        · obtain ⟨hiff, hmatch⟩ := hspec j hlt
-          refine ⟨by simpa only [hget j hlt] using hiff, ?_⟩
-          cases hrule_j : (lines[j]'(by omega)).rule with
-          | none =>
-            rw [hrule_j] at hmatch
-            simpa only [hget j hlt] using hmatch
-          | some r' =>
-            rw [hrule_j] at hmatch
-            obtain ⟨h₁, h₂, hp₁, hp₂, heq⟩ := hmatch
-            exact ⟨h₁, h₂, by simpa only [hget _ (h₁.trans hlt)] using hp₁,
-              by simpa only [hget _ (h₂.trans hlt)] using hp₂,
-              by simpa only [hget j hlt, hget _ (h₁.trans hlt), hget _ (h₂.trans hlt)] using heq⟩
-        · subst hj_eq
-          have hlast : raw'[j]'(by omega) = newC := by simp [raw', hlen]
-          refine ⟨fun l => ?_, ?_⟩
-          · rw [hlast, ← hres, List.mem_eraseDups, Clause.mem_resolvent, Clause.mem_resolvent,
-              hiff₁, hiff₂]
-          · rw [hrule]
-            exact ⟨hi₁, hi₂, by simpa only [hget _ hi₁] using hr₁,
-              by simpa only [hget _ hi₂] using hr₂,
-              by rw [hlast, hget _ hi₁, hget _ hi₂]⟩
+private theorem validLineAt_of_mem_zipIdx {φ : CNF ℕ} {lines : List ResLine}
+    (h : ∀ p ∈ lines.zipIdx, validLineAt φ lines p.1 p.2 = true) {k : ℕ}
+    (hk : k < lines.length) : validLineAt φ lines lines[k] k = true :=
+  h (lines[k], k) (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hk))
 
 /-- Every accepted deduplicated `ProofCert` yields a valid `CNF.IsProof` refutation of
 `cert.formula` with the exact same number of lines. -/
@@ -346,61 +241,45 @@ theorem isProof_of_checkCert {cert : ProofCert} (h : checkCert cert = true) :
       cert.formula.IsProof ls ∧ [] ∈ ls ∧ ls.length = cert.lines.length := by
   simp only [checkCert, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
   obtain ⟨hall, entry₀, hentry₀, hempty₀⟩ := h
-  obtain ⟨raw, hlen, hpf, hspec⟩ := exists_rawClauses_prefix hall cert.lines.length le_rfl
+  have hraw : ∀ k (hk : k ≤ cert.lines.length),
+      ∃ (raw : List (Clause ℕ)) (hlen : raw.length = k), cert.formula.IsProof raw.reverse ∧
+        ∀ j (hj : j < k), ∀ l, l ∈ raw[j]'(by omega) ↔ l ∈ (cert.lines[j]'(by omega)).clause := by
+    intro k hk
+    induction k with
+    | zero => exact ⟨[], rfl, .nil, fun _ hj => by omega⟩
+    | succ k ih =>
+      obtain ⟨raw, hlen, hpf, hspec⟩ := ih (by omega)
+      have hklt : k < cert.lines.length := by omega
+      have hv := validLineAt_of_mem_zipIdx hall hklt
+      have hstep : ∃ c, cert.formula.IsProof (c :: raw.reverse) ∧
+          ∀ l, l ∈ c ↔ l ∈ cert.lines[k].clause := by
+        unfold validLineAt at hv
+        cases hrule : cert.lines[k].rule with
+        | none =>
+          exact ⟨cert.lines[k].clause, hpf.mem (by simpa [hrule] using hv), fun _ => Iff.rfl⟩
+        | some r =>
+          simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv
+          obtain ⟨⟨⟨⟨hi₁, hi₂⟩, hv₁⟩, hv₂⟩, hres⟩ := hv
+          simp only [List.getD_eq_getElem _ _ (hi₁.trans hklt),
+            List.getD_eq_getElem _ _ (hi₂.trans hklt)] at hv₁ hv₂ hres
+          refine ⟨(raw[r.leftIdx]'(by omega)).resolvent (raw[r.rightIdx]'(by omega)) r.pivot,
+            hpf.resolvent r.pivot (List.mem_reverse.2 (List.getElem_mem _))
+              (List.mem_reverse.2 (List.getElem_mem _))
+              ((hspec _ hi₁ _).2 hv₁) ((hspec _ hi₂ _).2 hv₂), fun l => ?_⟩
+          rw [← hres, List.mem_eraseDups, Clause.mem_resolvent, Clause.mem_resolvent,
+            hspec _ hi₁, hspec _ hi₂]
+      obtain ⟨c, hpf', hiff⟩ := hstep
+      refine ⟨raw ++ [c], by simp [hlen], by simpa using hpf', fun j hj => ?_⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hlt | rfl
+      · simpa only [List.getElem_append_left (hlen ▸ hlt)] using hspec j hlt
+      · simpa only [← hlen, List.getElem_append_right le_rfl, Nat.sub_self,
+          List.getElem_cons_zero] using hiff
+  obtain ⟨raw, hlen, hpf, hspec⟩ := hraw cert.lines.length le_rfl
   obtain ⟨k, hk, hkeq⟩ := List.mem_iff_getElem.1 hentry₀
-  have hrawk : raw[k]'(by omega) = [] := List.eq_nil_iff_forall_not_mem.2 fun l hl => by
-    have hl' := (hspec k hk).1 l |>.1 hl
-    rw [hkeq, List.isEmpty_iff.1 hempty₀] at hl'
-    exact List.not_mem_nil hl'
-  refine ⟨raw.reverse, hpf, ?_, by simp only [List.length_reverse, hlen]⟩
-  exact List.mem_reverse.2 (hrawk ▸ List.getElem_mem (by omega))
-
-private theorem length_encList_eq_sum {α : Type*} (enc : α ↪ List Bool) (l : List α) :
-    (encList enc l).length = (l.map fun a => 2 * (enc a).length + 1).sum := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    simp only [encList_cons, List.length_append, length_delimit, List.map_cons, List.sum_cons, ih]
-
-private theorem sum_map_eq_sum_toFinset {α : Type*} [DecidableEq α] (f : α → ℕ)
-    {l : List α} (hn : l.Nodup) : (l.map f).sum = ∑ a ∈ l.toFinset, f a := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    rw [List.nodup_cons] at hn
-    simp only [List.map_cons, List.sum_cons, List.toFinset_cons,
-      Finset.sum_insert (mt List.mem_toFinset.1 hn.1), ih hn.2]
-
-private theorem sum_toFinset_le_sum_map {α : Type*} [DecidableEq α] (f : α → ℕ) (l : List α) :
-    ∑ a ∈ l.toFinset, f a ≤ (l.map f).sum := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    simp only [List.toFinset_cons, List.map_cons, List.sum_cons]
-    by_cases ha : a ∈ l.toFinset
-    · rw [Finset.insert_eq_of_mem ha]; omega
-    · rw [Finset.sum_insert ha]; omega
-
-private theorem length_encClause_le_encCNF_of_nodup {φ : CNF ℕ} {c : Clause ℕ}
-    (hn : c.Nodup) (hsub : ∀ l ∈ c, ∃ d ∈ φ, l ∈ d) :
-    (encClause encNat c).length ≤ (encCNF φ).length := by
-  let w : Literal ℕ → ℕ := fun l => 2 * (encProd encNat encBool l).length + 1
-  have hsub_flat : c.toFinset ⊆ φ.flatten.toFinset := fun l hl =>
-    List.mem_toFinset.2 (List.mem_flatten.2 (hsub l (List.mem_toFinset.1 hl)))
-  have h1 : (encClause encNat c).length ≤ (φ.flatten.map w).sum := by
-    rw [encClause, length_encList_eq_sum, sum_map_eq_sum_toFinset w hn]
-    exact (Finset.sum_le_sum_of_subset hsub_flat).trans (sum_toFinset_le_sum_map w φ.flatten)
-  have h2 : ∀ ψ : CNF ℕ, (ψ.flatten.map w).sum ≤ (encCNF ψ).length := by
-    intro ψ
-    induction ψ with
-    | nil => simp
-    | cons d ψ ih =>
-      simp only [List.flatten_cons, List.map_append, List.sum_append, encCNF,
-        encList_cons, List.length_append, length_delimit] at ih ⊢
-      have hd : (d.map w).sum = (encList (encProd encNat encBool) d).length :=
-        (length_encList_eq_sum (encProd encNat encBool) d).symm
-      omega
-  exact h1.trans (h2 φ)
+  exact ⟨raw.reverse, hpf, List.mem_reverse.2 <|
+    (List.eq_nil_iff_forall_not_mem.2 fun l hl =>
+      List.not_mem_nil (List.isEmpty_iff.1 hempty₀ ▸ hkeq ▸ (hspec k hk l).1 hl)) ▸
+    List.getElem_mem (by omega), by simp [hlen]⟩
 
 private theorem literal_mem_cnf_of_validLines {φ : CNF ℕ} {lines : List ResLine}
     (hval : ∀ p ∈ lines.zipIdx, validLineAt φ lines p.1 p.2 = true) :
@@ -409,27 +288,17 @@ private theorem literal_mem_cnf_of_validLines {φ : CNF ℕ} {lines : List ResLi
   induction k using Nat.strong_induction_on with
   | ind k ih =>
     intro hk l hl
-    have hv := hval (lines[k], k)
-      (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hk))
+    have hv := validLineAt_of_mem_zipIdx hval hk
     unfold validLineAt at hv
     cases hrule : lines[k].rule with
-    | none =>
-      rw [hrule, decide_eq_true_eq] at hv
-      exact ⟨lines[k].clause, hv, hl⟩
+    | none => exact ⟨lines[k].clause, by simpa [hrule] using hv, hl⟩
     | some r =>
-      rw [hrule] at hv
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+      simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv
       obtain ⟨⟨⟨⟨hi₁, hi₂⟩, -⟩, -⟩, hres⟩ := hv
-      have hi₁_lt : r.leftIdx < lines.length := hi₁.trans hk
-      have hi₂_lt : r.rightIdx < lines.length := hi₂.trans hk
       rw [← hres, List.mem_eraseDups, Clause.mem_resolvent] at hl
       rcases hl with ⟨hl₁, -⟩ | ⟨hl₂, -⟩
-      · simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₁_lt,
-          Option.getD_some] at hl₁
-        exact ih r.leftIdx hi₁ hi₁_lt l hl₁
-      · simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi₂_lt,
-          Option.getD_some] at hl₂
-        exact ih r.rightIdx hi₂ hi₂_lt l hl₂
+      · exact ih r.leftIdx hi₁ (hi₁.trans hk) l (List.getD_eq_getElem _ _ (hi₁.trans hk) ▸ hl₁)
+      · exact ih r.rightIdx hi₂ (hi₂.trans hk) l (List.getD_eq_getElem _ _ (hi₂.trans hk) ▸ hl₂)
 
 /-- Every resolved line in an accepted `ProofCert` is duplicate-free and has length at most twice
 the number of distinct variables of `cert.formula`. -/
@@ -438,32 +307,23 @@ theorem resolved_clause_length_le_of_checkCert {cert : ProofCert} (h : checkCert
     e.clause.Nodup ∧ e.clause.length ≤ 2 * cert.formula.vars.toFinset.card := by
   have hall := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1
   obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 he
-  have hv := hall (cert.lines[k], k)
-    (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hk))
+  have hv := validLineAt_of_mem_zipIdx hall hk
   unfold validLineAt at hv
   cases hrule : cert.lines[k].rule with
   | none => simp [hrule] at hr
   | some r =>
-    rw [hrule] at hv
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+    simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv
     have hnodup : cert.lines[k].clause.Nodup := hv.2 ▸ List.nodup_eraseDups
     have hsub : cert.lines[k].clause.toFinset ⊆
         cert.formula.vars.toFinset.image (·, true) ∪
-          cert.formula.vars.toFinset.image (·, false) := by
-      rintro ⟨v, b⟩ hl
+          cert.formula.vars.toFinset.image (·, false) := fun ⟨v, b⟩ hl => by
       obtain ⟨d, hd, hld⟩ :=
         literal_mem_cnf_of_validLines hall k hk (v, b) (List.mem_toFinset.1 hl)
-      have hv_mem : v ∈ cert.formula.vars.toFinset :=
-        List.mem_toFinset.2 (CNF.mem_vars.2 ⟨d, hd, b, hld⟩)
-      cases b <;> simpa using hv_mem
+      cases b <;> simpa using List.mem_toFinset.2 (CNF.mem_vars.2 ⟨d, hd, _, hld⟩)
     refine ⟨hnodup, ?_⟩
-    rw [← List.toFinset_card_of_nodup hnodup]
-    calc cert.lines[k].clause.toFinset.card
-        ≤ _ := Finset.card_le_card hsub
-      _ ≤ _ := Finset.card_union_le _ _
-      _ ≤ 2 * cert.formula.vars.toFinset.card := by
-        rw [Nat.two_mul]
-        exact Nat.add_le_add Finset.card_image_le Finset.card_image_le
+    rw [← List.toFinset_card_of_nodup hnodup, Nat.two_mul]
+    exact (Finset.card_le_card hsub).trans
+      ((Finset.card_union_le _ _).trans (Nat.add_le_add Finset.card_image_le Finset.card_image_le))
 
 /-- Every line (input or resolved) in an accepted `ProofCert` has encoded clause length at most
 `(encCNF cert.formula).length`. -/
@@ -472,19 +332,37 @@ theorem encClause_length_le_of_checkCert {cert : ProofCert} (h : checkCert cert 
     (encClause encNat e.clause).length ≤ (encCNF cert.formula).length := by
   have hall := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1
   obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 he
-  have hv := hall (cert.lines[k], k)
-    (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hk))
+  have hv := validLineAt_of_mem_zipIdx hall hk
   unfold validLineAt at hv
   cases hrule : cert.lines[k].rule with
   | none =>
-    rw [hrule, decide_eq_true_eq] at hv
     exact SizedListEncoding.length_elem_le (encA := encClause encNat)
-      (encL := encList (encClause encNat)) cert.formula _ hv
+      (encL := encList (encClause encNat)) cert.formula _ (by simpa [hrule] using hv)
   | some r =>
-    rw [hrule] at hv
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
-    exact length_encClause_le_encCNF_of_nodup (hv.2 ▸ List.nodup_eraseDups)
-      (literal_mem_cnf_of_validLines hall k hk)
+    simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv
+    have hn : cert.lines[k].clause.Nodup := hv.2 ▸ List.nodup_eraseDups
+    let w : Literal ℕ → ℕ := fun l => (encProd encNat encBool l).length
+    have hsub : cert.lines[k].clause.toFinset ⊆ cert.formula.flatten.toFinset := fun l hl =>
+      List.mem_toFinset.2 (List.mem_flatten.2
+        (literal_mem_cnf_of_validLines hall k hk l (List.mem_toFinset.1 hl)))
+    have hsum : (cert.lines[k].clause.map w).sum ≤ (cert.formula.flatten.map w).sum := by
+      rw [← List.sum_toFinset w hn]
+      refine (Finset.sum_le_sum_of_subset hsub).trans ?_
+      rw [← List.toFinset_dedup, List.sum_toFinset w (List.nodup_dedup _)]
+      exact (cert.formula.flatten.dedup_sublist.map w).sum_le_sum fun _ _ => Nat.zero_le _
+    have hcard : cert.lines[k].clause.length ≤ cert.formula.flatten.length :=
+      List.toFinset_card_of_nodup hn ▸ (Finset.card_le_card hsub).trans (List.toFinset_card_le _)
+    have hflat : 2 * (cert.formula.flatten.map w).sum + cert.formula.flatten.length ≤
+        (encCNF cert.formula).length := by
+      induction cert.formula with
+      | nil => simp
+      | cons d ψ ih =>
+        simp only [List.flatten_cons, List.map_append, List.sum_append, List.length_append,
+          encCNF, encList_cons, length_delimit, Cslib.Encoding.length_encList, w] at ih ⊢
+        omega
+    simp only [encClause, Cslib.Encoding.length_encList]
+    dsimp only [w] at hsum hflat
+    omega
 
 /-- **Bit-length bound for accepted `ProofCert`s**: any `s`-line accepted deduplicated certificate
 for `φ` has encoded bit-length `O(s * (|encCNF φ| + log s))`, preventing exponential literal
@@ -499,88 +377,54 @@ theorem length_encProofCert_le_of_checkCert {cert : ProofCert} (h : checkCert ce
   set s := cert.lines.length
   have hline_bound : ∀ e ∈ cert.lines, (encResLine e).length ≤ 3 * N + 4 * s.size + 4 := by
     intro e he
-    have hc_le : (encClause encNat e.clause).length ≤ N :=
-      encClause_length_le_of_checkCert h he
+    have hc_le : (encClause encNat e.clause).length ≤ N := encClause_length_le_of_checkCert h he
     obtain ⟨idx, hidx, rfl⟩ := List.mem_iff_getElem.1 he
-    have hv := hall (cert.lines[idx], idx)
-      (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hidx))
+    have hv := validLineAt_of_mem_zipIdx hall hidx
     unfold validLineAt at hv
     cases hrule : cert.lines[idx].rule with
     | none => enc_len [encResLine_apply, hrule, encOption_none]
     | some r =>
-      rw [hrule] at hv
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+      simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv
       obtain ⟨⟨⟨⟨hl, hr⟩, hpiv⟩, -⟩, -⟩ := hv
-      have hl_lt : r.leftIdx < s := hl.trans hidx
-      have hr_lt : r.rightIdx < s := hr.trans hidx
       have hl_len : (encNat r.leftIdx).length ≤ s.size := by
-        simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size hl_lt.le
+        simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size (hl.trans hidx).le
       have hr_len : (encNat r.rightIdx).length ≤ s.size := by
-        simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size hr_lt.le
-      have hpiv_in : (r.pivot, true) ∈ cert.lines[r.leftIdx].clause := by
-        simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl_lt,
-          Option.getD_some] using hpiv
-      have hpiv_len : (encNat r.pivot).length ≤ N := by
-        have h1 : (encNat r.pivot).length ≤ (encProd encNat encBool (r.pivot, true)).length := by
-          enc_len
-        exact h1.trans ((SizedListEncoding.length_elem_le (encA := encProd encNat encBool)
-          (encL := encList (encProd encNat encBool)) _ _ hpiv_in).trans
-          (encClause_length_le_of_checkCert h (List.getElem_mem hl_lt)))
+        simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size (hr.trans hidx).le
+      have hpiv_len : (encNat r.pivot).length ≤ N :=
+        (show (encNat r.pivot).length ≤ (encProd encNat encBool (r.pivot, true)).length by
+          enc_len).trans
+          ((SizedListEncoding.length_elem_le (encA := encProd encNat encBool)
+            (encL := encList (encProd encNat encBool)) _ _
+            (List.getD_eq_getElem _ _ (hl.trans hidx) ▸ hpiv)).trans
+            (encClause_length_le_of_checkCert h (List.getElem_mem (hl.trans hidx))))
       enc_len [encResLine_apply, hrule, encOption_some, encResRule_apply]
-  have hlist_le : (encList encResLine cert.lines).length ≤
-      s * (6 * N + 8 * s.size + 9) := by
-    have h1 := length_encList_le encResLine cert.lines hline_bound
-    have h2 : 2 * (3 * N + 4 * s.size + 4) + 1 = 6 * N + 8 * s.size + 9 := by omega
-    rwa [h2] at h1
+  have hlist_le : (encList encResLine cert.lines).length ≤ s * (6 * N + 8 * s.size + 9) :=
+    (length_encList_le encResLine cert.lines hline_bound).trans_eq (by ring)
   enc_len [encProofCert_apply]
 
 /-! ### Completeness and polynomial bit-size compilation -/
-
-private theorem validLineAt_append_singleton {φ : CNF ℕ} {lines : List ResLine}
-    {newEntry : ResLine} {p : ResLine × ℕ} (hlt : p.2 < lines.length)
-    (hold : validLineAt φ lines p.1 p.2 = true) :
-    validLineAt φ (lines ++ [newEntry]) p.1 p.2 = true := by
-  rcases p with ⟨⟨pe_c, pe_r⟩, idx⟩
-  dsimp only at hlt hold ⊢
-  unfold validLineAt at hold ⊢
-  cases pe_r with
-  | none => exact hold
-  | some r =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hold ⊢
-    obtain ⟨⟨⟨⟨hj₁, hj₂⟩, hu₁⟩, hu₂⟩, hres⟩ := hold
-    have hd₁ : (lines ++ [newEntry]).getD r.leftIdx default = lines.getD r.leftIdx default := by
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left (hj₁.trans hlt)]
-    have hd₂ : (lines ++ [newEntry]).getD r.rightIdx default = lines.getD r.rightIdx default := by
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left (hj₂.trans hlt)]
-    rw [hd₁, hd₂]
-    exact ⟨⟨⟨⟨hj₁, hj₂⟩, hu₁⟩, hu₂⟩, hres⟩
 
 private theorem forall_zipIdx_validLineAt_append {φ : CNF ℕ} {lines : List ResLine}
     {e : ResLine} (hold : ∀ p ∈ lines.zipIdx, validLineAt φ lines p.1 p.2 = true)
     (hnew : validLineAt φ (lines ++ [e]) e lines.length = true) :
     ∀ p ∈ (lines ++ [e]).zipIdx, validLineAt φ (lines ++ [e]) p.1 p.2 = true := by
   rintro ⟨pe, idx⟩ hp
-  have hsome : (lines ++ [e])[idx]? = some pe := List.mem_zipIdx_iff_getElem?.1 hp
-  have hp_lt : idx < (lines ++ [e]).length := by
-    by_contra hge; rw [List.getElem?_eq_none (Nat.le_of_not_lt hge)] at hsome; cases hsome
-  rw [List.getElem?_eq_getElem hp_lt, Option.some.injEq] at hsome
-  subst hsome
-  by_cases hlt : idx < lines.length
+  obtain ⟨-, hlt_app, hpe⟩ := List.mem_zipIdx hp
+  simp only [Nat.zero_add, Nat.sub_zero, List.length_append, List.length_singleton] at hlt_app hpe
+  rw [hpe]
+  dsimp only
+  rcases Nat.lt_succ_iff_lt_or_eq.1 hlt_app with hlt | rfl
   · rw [List.getElem_append_left hlt]
-    exact validLineAt_append_singleton hlt
-      (hold (lines[idx], idx) (List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hlt)))
-  · have heq : idx = lines.length := by
-      simp only [List.length_append, List.length_singleton] at hp_lt; omega
-    simpa only [heq, List.getElem_append_right le_rfl, Nat.sub_self, List.getElem_cons_zero]
-      using hnew
-
-private theorem forall₂_append_singleton {α β : Type*} {R : α → β → Prop}
-    {as : List α} {bs : List β} {a : α} {b : β}
-    (h : List.Forall₂ R as bs) (hab : R a b) :
-    List.Forall₂ R (as ++ [a]) (bs ++ [b]) := by
-  induction h with
-  | nil => exact .cons hab .nil
-  | cons h1 _ ih => exact .cons h1 ih
+    have hv := validLineAt_of_mem_zipIdx hold hlt
+    unfold validLineAt at hv ⊢
+    cases hrule : lines[idx].rule with
+    | none => simpa [hrule] using hv
+    | some r =>
+      simp only [hrule, Bool.and_eq_true, decide_eq_true_eq] at hv ⊢
+      rw [List.getD_append _ _ _ _ (hv.1.1.1.1.trans hlt),
+        List.getD_append _ _ _ _ (hv.1.1.1.2.trans hlt)]
+      exact hv
+  · simpa only [List.getElem_append_right le_rfl, Nat.sub_self, List.getElem_cons_zero] using hnew
 
 private theorem exists_validLines_of_isProof {φ : CNF ℕ} :
     ∀ {ls : List (Clause ℕ)}, φ.IsProof ls →
@@ -592,36 +436,29 @@ private theorem exists_validLines_of_isProof {φ : CNF ℕ} :
   | nil => exact ⟨[], .nil, by simp⟩
   | @mem ls₀ c _ hc ih =>
     obtain ⟨lines, hfor, hval⟩ := ih
-    refine ⟨lines ++ [⟨c, none⟩], ?_,
-      forall_zipIdx_validLineAt_append hval (by simp only [validLineAt, decide_eq_true_eq, hc])⟩
-    rw [List.reverse_cons]
-    exact forall₂_append_singleton hfor fun _ => Iff.rfl
+    exact ⟨lines ++ [⟨c, none⟩],
+      List.reverse_cons.symm ▸
+        hfor.recOn (.cons (fun _ => Iff.rfl) .nil) fun h1 _ ih => .cons h1 ih,
+      forall_zipIdx_validLineAt_append hval (by simp [validLineAt, hc])⟩
   | @resolvent ls₀ c₁ c₂ v _ h₁ h₂ hv₁ hv₂ ih =>
     obtain ⟨lines, hfor, hval⟩ := ih
     obtain ⟨i₁, hi₁, hc₁_eq⟩ := List.mem_iff_getElem.1 (List.mem_reverse.2 h₁)
     obtain ⟨i₂, hi₂, hc₂_eq⟩ := List.mem_iff_getElem.1 (List.mem_reverse.2 h₂)
-    have hlen : lines.length = ls₀.reverse.length := hfor.length_eq
-    have hi₁' : i₁ < lines.length := hlen.symm ▸ hi₁
-    have hi₂' : i₂ < lines.length := hlen.symm ▸ hi₂
+    have hi₁' : i₁ < lines.length := hfor.length_eq.symm ▸ hi₁
+    have hi₂' : i₂ < lines.length := hfor.length_eq.symm ▸ hi₂
     have hiff₁ : ∀ l, l ∈ lines[i₁].clause ↔ l ∈ c₁ := by
       simpa only [List.get_eq_getElem, hc₁_eq] using hfor.get hi₁' hi₁
     have hiff₂ : ∀ l, l ∈ lines[i₂].clause ↔ l ∈ c₂ := by
       simpa only [List.get_eq_getElem, hc₂_eq] using hfor.get hi₂' hi₂
-    have hv₁' : (v, true) ∈ lines[i₁].clause := (hiff₁ _).2 hv₁
-    have hv₂' : (v, false) ∈ lines[i₂].clause := (hiff₂ _).2 hv₂
     let newE : ResLine :=
       ⟨(lines[i₁].clause.resolvent lines[i₂].clause v).eraseDups, some ⟨i₁, i₂, v⟩⟩
     refine ⟨lines ++ [newE], ?_, forall_zipIdx_validLineAt_append hval ?_⟩
     · rw [List.reverse_cons]
-      refine forall₂_append_singleton hfor fun l => ?_
-      simp only [newE, List.mem_eraseDups, Clause.mem_resolvent, hiff₁, hiff₂]
-    · have hd₁ : ((lines ++ [newE]).getD i₁ default).clause = lines[i₁].clause := by
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hi₁',
-          List.getElem?_eq_getElem hi₁', Option.getD_some]
-      have hd₂ : ((lines ++ [newE]).getD i₂ default).clause = lines[i₂].clause := by
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hi₂',
-          List.getElem?_eq_getElem hi₂', Option.getD_some]
-      simp only [newE, validLineAt, hd₁, hd₂, hi₁', hi₂', hv₁', hv₂', decide_true, Bool.and_self]
+      exact hfor.recOn (.cons (fun l => by simp [newE, Clause.mem_resolvent, hiff₁, hiff₂]) .nil)
+        fun h1 _ ih => .cons h1 ih
+    · simp only [newE, validLineAt, List.getD_append _ _ _ _ hi₁', List.getD_append _ _ _ _ hi₂',
+        List.getD_eq_getElem _ _ hi₁', List.getD_eq_getElem _ _ hi₂', hi₁', hi₂',
+        (hiff₁ _).2 hv₁, (hiff₂ _).2 hv₂, decide_true, Bool.and_self]
 
 /-- **Polynomial-size compilation of `CNF.IsProof` into `ProofCert`**: every `s`-line `CNF.IsProof`
 refutation of `φ` compiles into an accepted deduplicated `ProofCert` with the exact same number of
@@ -637,21 +474,17 @@ theorem exists_checkCert_of_isProof {φ : CNF ℕ} {ls : List (Clause ℕ)}
         2 * (encCNF φ).length + 1 +
           ls.length * (6 * (encCNF φ).length + 8 * ls.length.size + 9) := by
   obtain ⟨lines, hfor, hval⟩ := exists_validLines_of_isProof h
-  have hlen : lines.length = ls.length := by
-    simpa only [List.length_reverse] using hfor.length_eq
+  have hlen : lines.length = ls.length := by simpa only [List.length_reverse] using hfor.length_eq
   obtain ⟨k, hk, hkeq⟩ := List.mem_iff_getElem.1 (List.mem_reverse.2 hnil)
   have hk' : k < lines.length := hfor.length_eq.symm ▸ hk
   have hempty : lines[k].clause = [] := List.eq_nil_iff_forall_not_mem.2 fun l hl => by
     have hiffk : ∀ l', l' ∈ lines[k].clause ↔ l' ∈ ls.reverse[k] := by
       simpa only [List.get_eq_getElem] using hfor.get hk' hk
-    have hl' := (hiffk l).1 hl
-    rw [hkeq] at hl'
-    exact List.not_mem_nil hl'
+    exact List.not_mem_nil (hkeq ▸ (hiffk l).1 hl)
   have hck : checkCert ⟨φ, lines⟩ = true := by
     simp only [checkCert, Bool.and_eq_true, List.all_eq_true, List.any_eq_true]
     exact ⟨hval, lines[k], List.getElem_mem hk', List.isEmpty_iff.2 hempty⟩
-  refine ⟨lines, hlen, hfor, hck, ?_⟩
-  simpa only [hlen] using length_encProofCert_le_of_checkCert hck
+  exact ⟨lines, hlen, hfor, hck, by simpa only [hlen] using length_encProofCert_le_of_checkCert hck⟩
 
 /-- Evaluates a decoded `ProofCert` to the refuted formula if `checkCert` accepts, else `[[]]`. -/
 @[expose] def evalCert (cert : ProofCert) : CNF ℕ :=
@@ -677,8 +510,7 @@ def proofSystem : ProofSystem encCNF UNSAT where
     · obtain ⟨_, ls, hproof, hnil, _⟩ := CNF.exists_refutableInSize_iff_not_satisfiable.2 hφ
       obtain ⟨lines, -, -, hck, -⟩ := exists_checkCert_of_isProof hproof hnil
       refine ⟨encProofCert ⟨φ, lines⟩, ?_⟩
-      dsimp only [evalCert]
-      simp only [proofCertDecoder.decode_enc, hck, ↓reduceIte]
+      simp only [evalCert, proofCertDecoder.decode_enc, hck, ↓reduceIte]
 
 /-- Evaluates `Resolution.proofSystem` on any proof string `π`. -/
 theorem proofSystem_apply (π : List Bool) :
@@ -695,13 +527,11 @@ theorem exists_proof_of_refutableInSize {φ : CNF ℕ} {s : ℕ} (h : φ.Refutab
       π.length ≤ 2 * (encCNF φ).length + 1 + s * (6 * (encCNF φ).length + 8 * s.size + 9) := by
   obtain ⟨ls, hproof, hnil, hlen⟩ := h
   obtain ⟨lines, -, -, hck, hbit⟩ := exists_checkCert_of_isProof hproof hnil
-  refine ⟨encProofCert ⟨φ, lines⟩, ?_, ?_⟩
-  · simp only [proofSystem_apply, proofCertDecoder.decode_enc, evalCert, hck, ↓reduceIte]
-  · have hsz : ls.length.size ≤ s.size := Nat.size_le_size hlen
-    have hmul : ls.length * (6 * (encCNF φ).length + 8 * ls.length.size + 9) ≤
-        s * (6 * (encCNF φ).length + 8 * s.size + 9) :=
-      Nat.mul_le_mul hlen (by omega)
-    omega
+  exact ⟨encProofCert ⟨φ, lines⟩,
+    by simp only [proofSystem_apply, proofCertDecoder.decode_enc, evalCert, hck, ↓reduceIte],
+    hbit.trans (Nat.add_le_add_left (Nat.mul_le_mul hlen
+      (Nat.add_le_add_right (Nat.add_le_add_left
+        (Nat.mul_le_mul_left 8 (Nat.size_le_size hlen)) _) _)) _)⟩
 
 /-- **Reverse polynomial equivalence for `Resolution.proofSystem`**: there is a fixed polynomial
 `q` such that every proof string `π` yields a `CNF.IsProof` refutation of `proofSystem π` with at
@@ -716,13 +546,11 @@ theorem exists_refutableInSize_of_proofSystem :
   simp only [Polynomial.eval_add, Polynomial.eval_one]
   split_ifs with hck
   · obtain ⟨ls, hpf, hnil, hlen⟩ := isProof_of_checkCert hck
-    have hlines_le : cert.lines.length ≤ (encProofCert cert).length := by
-      have h1 : cert.lines.length ≤ (encList encResLine cert.lines).length :=
-        SizedListEncoding.length_le (encA := encResLine) (encL := encList encResLine) cert.lines
-      have h2 : (encList encResLine cert.lines).length ≤ (encProofCert cert).length := by
-        enc_len [encProofCert_apply]
-      exact h1.trans h2
-    exact ⟨ls, hpf, hnil, (hlen ▸ hlines_le).trans ((hqDec π).trans (Nat.le_succ _))⟩
+    have h1 :=
+      SizedListEncoding.length_le (encA := encResLine) (encL := encList encResLine) cert.lines
+    have h2 : (encList encResLine cert.lines).length ≤ (encProofCert cert).length := by
+      enc_len [encProofCert_apply]
+    exact ⟨ls, hpf, hnil, (hlen ▸ h1.trans h2).trans ((hqDec π).trans (Nat.le_succ _))⟩
   · exact ⟨[[]], CNF.IsProof.nil.mem List.mem_cons_self, List.mem_cons_self, by simp⟩
 
 /-! ### Direct polynomial-time interpolation from deduplicated `ProofCert`s -/
@@ -750,37 +578,20 @@ private def certInterpolantCode (I : SplitCNFInstance) (cert : ProofCert) :
   (ls.zipIdx.flatMap fun p => certLineGates I.shared I.left p.1 p.2,
     [Interpolant.outputWire I.shared (ls.map ResLine.clause)])
 
-private structure CertGateIn where
-  inst : SplitCNFInstance
-  entry : ResLine
-  idx : ℕ
-
-private enc_structure encCertGateIn : CertGateIn where
-  inst : encSplitCNF,
-  entry : encResLine,
-  idx : encUnary
-
-attribute [local fun_prop] encCertGateIn_inst_polyTime encCertGateIn_entry_polyTime
-  encCertGateIn_idx_polyTime encCertGateIn_mk_polyTime
-
 private theorem computableInPolyTime_sumMap_inl :
     ComputableInPolyTime (Sum.map id Sum.inl : ℕ ⊕ ℕ → ℕ ⊕ (ℕ ⊕ ℕ))
       (encSum encNat encNat) encSplitVar := by
-  have heq : (Sum.map id Sum.inl : ℕ ⊕ ℕ → ℕ ⊕ (ℕ ⊕ ℕ)) =
-      Sum.elim Sum.inl (fun y => Sum.inr (Sum.inl y)) := by
-    funext x; cases x <;> rfl
-  rw [heq]
+  rw [show (Sum.map id Sum.inl : ℕ ⊕ ℕ → ℕ ⊕ (ℕ ⊕ ℕ)) =
+      Sum.elim Sum.inl (fun y => Sum.inr (Sum.inl y)) from
+        funext fun | .inl _ => rfl | .inr _ => rfl]
   fun_prop
 
-private theorem computableInPolyTime_resolventGates {α : Type} {enc : α ↪ List Bool}
-    {base w₁ w₂ : α → ℕ} {v : α → ℕ ⊕ (ℕ ⊕ ℕ)}
-    (hbase : ComputableInPolyTime base enc encNat)
-    (hw₁ : ComputableInPolyTime w₁ enc encNat)
-    (hw₂ : ComputableInPolyTime w₂ enc encNat)
-    (hv : ComputableInPolyTime v enc encSplitVar) :
+private theorem computableInPolyTime_resolventGates :
     ComputableInPolyTime
-      (fun a => Interpolant.resolventGates (base a) (w₁ a) (w₂ a) (v a))
-      enc (encList Boolean.encGate) := by
+      (fun p : (ℕ × ℕ) × (ℕ × (ℕ ⊕ (ℕ ⊕ ℕ))) =>
+        Interpolant.resolventGates p.1.1 p.1.2 p.2.1 p.2.2)
+      (encProd (encProd encNat encNat) (encProd encNat encSplitVar))
+      (encList Boolean.encGate) := by
   have heq : ∀ b x y (u : ℕ ⊕ (ℕ ⊕ ℕ)), Interpolant.resolventGates b x y u =
       u.elim
         (fun i => [(.not, [i]), (.and, [b, x]), (.and, [i, y]), (.or, [b + 1, b + 2])])
@@ -788,214 +599,201 @@ private theorem computableInPolyTime_resolventGates {α : Type} {enc : α ↪ Li
           (fun _ => [(.const false, []), (.const false, []), (.const false, []), (.or, [x, y])])
           (fun _ =>
             [(.const false, []), (.const false, []), (.const false, []), (.and, [x, y])])) :=
-    fun _ _ _ u => by rcases u with _ | _ | _ <;> rfl
+    fun _ _ _ => by rintro (_ | _ | _) <;> rfl
   simp only [heq]
   realize_ppt
-
-private theorem computableInPolyTime_certLineGates :
-    ComputableInPolyTime
-      (fun g : CertGateIn => certLineGates g.inst.shared g.inst.left g.entry g.idx)
-      encCertGateIn (encList Boolean.encGate) := by
-  have hrelC := Clause.computableInPolyTime_relabel computableInPolyTime_natToSplitVar
-  have hrelA := CNF.computableInPolyTime_relabel computableInPolyTime_sumMap_inl
-  have hnone : ComputableInPolyTime
-      (fun g : CertGateIn =>
-        if decide (g.entry.clause.relabel natToSplitVar ∈ g.inst.left.relabel (Sum.map id Sum.inl))
-        then List.replicate 4 (Boolean.Op.const false, ([] : List ℕ))
-        else List.replicate 4 (Boolean.Op.const true, ([] : List ℕ)))
-      encCertGateIn (encList Boolean.encGate) := by
-    realize_ppt
-  have hsome : ComputableInPolyTime
-      (fun p : CertGateIn × ResRule =>
-        if decide (p.2.leftIdx < p.1.idx) && decide (p.2.rightIdx < p.1.idx) then
-          Interpolant.resolventGates (p.1.inst.shared + 4 * p.1.idx)
-            (p.1.inst.shared + 4 * p.2.leftIdx + 3)
-            (p.1.inst.shared + 4 * p.2.rightIdx + 3)
-            (natToSplitVar p.2.pivot)
-        else List.replicate 4 (.const false, []))
-      (encProd encCertGateIn encResRule) (encList Boolean.encGate) := by
-    have hcond : ComputableInPolyTime
-        (fun p : CertGateIn × ResRule =>
-          decide (p.2.leftIdx < p.1.idx) && decide (p.2.rightIdx < p.1.idx))
-        (encProd encCertGateIn encResRule) encBool := by
-      realize_ppt
-    have hshBin : ComputableInPolyTime (fun p : CertGateIn × ResRule => p.1.inst.shared)
-        (encProd encCertGateIn encResRule) encNat :=
-      unary_to_binary.comp (by realize_ppt)
-    have hkBin : ComputableInPolyTime (fun p : CertGateIn × ResRule => p.1.idx)
-        (encProd encCertGateIn encResRule) encNat :=
-      unary_to_binary.comp (by realize_ppt)
-    have hbase : ComputableInPolyTime
-        (fun p : CertGateIn × ResRule => p.1.inst.shared + 4 * p.1.idx)
-        (encProd encCertGateIn encResRule) encNat :=
-      binary_add' hshBin (binary_mul' (const 4) hkBin)
-    have hw₁ : ComputableInPolyTime
-        (fun p : CertGateIn × ResRule => p.1.inst.shared + 4 * p.2.leftIdx + 3)
-        (encProd encCertGateIn encResRule) encNat :=
-      binary_add' (binary_add' hshBin (binary_mul' (const 4) (by realize_ppt))) (const 3)
-    have hw₂ : ComputableInPolyTime
-        (fun p : CertGateIn × ResRule => p.1.inst.shared + 4 * p.2.rightIdx + 3)
-        (encProd encCertGateIn encResRule) encNat :=
-      binary_add' (binary_add' hshBin (binary_mul' (const 4) (by realize_ppt))) (const 3)
-    have hv : ComputableInPolyTime (fun p : CertGateIn × ResRule => natToSplitVar p.2.pivot)
-        (encProd encCertGateIn encResRule) encSplitVar :=
-      computableInPolyTime_natToSplitVar.comp (by realize_ppt)
-    exact hcond.ite (computableInPolyTime_resolventGates hbase hw₁ hw₂ hv) (const _)
-  unfold certLineGates
-  exact optionElimWithInput (by realize_ppt) hnone hsome
 
 private theorem computableInPolyTime_certInterpolantCode :
     ComputableInPolyTime (fun p : SplitCNFInstance × ProofCert => certInterpolantCode p.1 p.2)
       (encProd encSplitCNF encProofCert) Boolean.encCode := by
-  have hact : ComputableInPolyTime (fun p : SplitCNFInstance × ProofCert => (activeCert p.2).lines)
-      (encProd encSplitCNF encProofCert) (encList encResLine) := by
-    unfold activeCert
-    realize_ppt
-  have hstep : ComputableInPolyTime
-      (fun q : (SplitCNFInstance × ProofCert) × (ResLine × ℕ) =>
-        let ⟨⟨inst, _⟩, ⟨entry, idx⟩⟩ := q
-        certLineGates inst.shared inst.left entry idx)
-      (encProd (encProd encSplitCNF encProofCert) (encProd encResLine encUnary))
-      (encList Boolean.encGate) := by
-    refine computableInPolyTime_certLineGates.comp
-      (g := fun q : (SplitCNFInstance × ProofCert) × (ResLine × ℕ) =>
-        let ⟨⟨inst, _⟩, ⟨entry, idx⟩⟩ := q
-        ⟨inst, entry, idx⟩) ?_
-    exact encCertGateIn_mk_polyTime
-      ((fst encSplitCNF encProofCert).comp (fst _ _))
-      ((fst encResLine encUnary).comp (snd _ _))
-      ((snd encResLine encUnary).comp (snd _ _))
-  have hgates : ComputableInPolyTime
-      (fun p : SplitCNFInstance × ProofCert =>
-        ((activeCert p.2).lines.zipIdx.flatMap fun r => certLineGates p.1.shared p.1.left r.1 r.2))
-      (encProd encSplitCNF encProofCert) (encList Boolean.encGate) :=
-    flatMapWithInput ((zipIdx encResLine).comp hact) hstep
-  have houtUnary : ComputableInPolyTime
-      (fun p : SplitCNFInstance × ProofCert =>
-        Interpolant.outputWire p.1.shared ((activeCert p.2).lines.map ResLine.clause))
-      (encProd encSplitCNF encProofCert) encUnary := by
-    unfold Interpolant.outputWire Interpolant.outputWireOf
-    realize_ppt
-  have hout : ComputableInPolyTime
-      (fun p : SplitCNFInstance × ProofCert =>
-        [Interpolant.outputWire p.1.shared ((activeCert p.2).lines.map ResLine.clause)])
-      (encProd encSplitCNF encProofCert) (encList encNat) :=
-    cons' (unary_to_binary.comp houtUnary) (const [])
-  exact hgates.prod hout
+  have hrelC := Clause.computableInPolyTime_relabel computableInPolyTime_natToSplitVar
+  have hrelA := CNF.computableInPolyTime_relabel computableInPolyTime_sumMap_inl
+  have hrg := computableInPolyTime_resolventGates
+  unfold certInterpolantCode activeCert certLineGates Interpolant.outputWire
+    Interpolant.outputWireOf
+  realize_ppt
 
-private theorem length_certLineGates (n : ℕ) (A : CNF (ℕ ⊕ ℕ)) (entry : ResLine) (k : ℕ) :
-    (certLineGates n A entry k).length = 4 := by
-  unfold certLineGates
-  cases entry.rule with
-  | none =>
-    simp only [Option.elim_none]
-    split_ifs <;> rfl
-  | some r =>
-    simp only [Option.elim_some]
-    split_ifs <;> simp [Interpolant.length_resolventGates]
+private def certLineGatesOf {Op : Type} (s : ℕ) (constOp : Bool → Op)
+    (step : ℕ → ℕ → ℕ → ℕ ⊕ (ℕ ⊕ ℕ) → List (Op × List ℕ))
+    (I : SplitCNFInstance) (entry : ResLine) (k : ℕ) : List (Op × List ℕ) :=
+  entry.rule.elim
+    (if decide (entry.clause.relabel natToSplitVar ∈ I.left.relabel (Sum.map id Sum.inl)) then
+      List.replicate s (constOp false, [])
+    else
+      List.replicate s (constOp true, []))
+    fun r =>
+      if decide (r.leftIdx < k) && decide (r.rightIdx < k) then
+        step (I.shared + s * k) (I.shared + s * r.leftIdx + (s - 1))
+          (I.shared + s * r.rightIdx + (s - 1)) (natToSplitVar r.pivot)
+      else
+        List.replicate s (constOp false, [])
 
-private theorem isCodeFrom_replicate_const4 (b : Bool) (n m : ℕ) :
-    Program.IsCodeFrom Boolean.signature n m (List.replicate 4 (Boolean.Op.const b, [])) :=
-  ⟨⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, by simp⟩, trivial⟩
+private def certGatesOf {Op : Type} (s : ℕ) (constOp : Bool → Op)
+    (step : ℕ → ℕ → ℕ → ℕ ⊕ (ℕ ⊕ ℕ) → List (Op × List ℕ))
+    (I : SplitCNFInstance) (lines : List ResLine) : List (Op × List ℕ) :=
+  lines.zipIdx.flatMap fun p => certLineGatesOf s constOp step I p.1 p.2
+
+private theorem length_certGatesOf {Op : Type} {s : ℕ} (constOp : Bool → Op)
+    {step : ℕ → ℕ → ℕ → ℕ ⊕ (ℕ ⊕ ℕ) → List (Op × List ℕ)}
+    (hstep : ∀ base w₁ w₂ v, (step base w₁ w₂ v).length = s)
+    (I : SplitCNFInstance) (lines : List ResLine) :
+    (certGatesOf s constOp step I lines).length = s * lines.length := by
+  have hl (p : ResLine × ℕ) : (certLineGatesOf s constOp step I p.1 p.2).length = s := by
+    unfold certLineGatesOf
+    cases p.1.rule <;> dsimp only [Option.elim_none, Option.elim_some] <;> split_ifs <;>
+      simp [hstep]
+  simp [certGatesOf, List.length_flatMap, hl, Nat.mul_comm]
 
 private theorem isCodeFrom_resolventGates4 {n m w₁ w₂ : ℕ} {v : ℕ ⊕ (ℕ ⊕ ℕ)}
     (h₁ : w₁ < n + m) (h₂ : w₂ < n + m) (hv : ∀ i, v = .inl i → i < n) :
     Program.IsCodeFrom Boolean.signature n m (Interpolant.resolventGates (n + m) w₁ w₂ v) := by
   rcases v with i | _ | _
   · have hi := hv i rfl
-    refine ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, trivial⟩ <;> (simp; omega)
-  all_goals exact ⟨⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, by simp; omega⟩, trivial⟩
+    refine ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩, trivial⟩ <;> simp <;> omega
+  all_goals
+    refine ⟨⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, by simp⟩, ⟨rfl, ?_⟩, trivial⟩
+    simp
+    omega
 
-private def certWireValue (n : ℕ) (G : List (Boolean.Op × List ℕ)) (w : ℕ) (a : ℕ → Bool) : Bool :=
-  (evalCode Boolean.interpretation false (List.ofFn fun i : Fin n => a i) G).getD w false
+private theorem toCNF_relabel_natToSplitVar (I : SplitCNFInstance) :
+    I.toCNF.relabel natToSplitVar = I.left.appendShared I.right := by
+  simp [SplitCNFInstance.toCNF, CNF.relabel, Clause.relabel, Function.comp_def, Prod.map]
 
-private theorem certWireValue_append_of_lt {n : ℕ} {G G' : List (Boolean.Op × List ℕ)} {w : ℕ}
-    (hw : w < n + G.length) (a : ℕ → Bool) :
-    certWireValue n (G ++ G') w a = certWireValue n G w a := by
-  unfold certWireValue
-  rw [evalCode_append]
-  obtain ⟨t, ht⟩ :=
-    prefix_evalCode Boolean.interpretation false
-      (evalCode Boolean.interpretation false (List.ofFn fun i : Fin n => a i) G) G'
-  rw [← ht, List.getD_append _ _ _ _ (by simpa using hw)]
+private theorem shared_lt_of_validLines {I : SplitCNFInstance} {lines : List ResLine}
+    (hsb : I.SharedBounded)
+    (hall : ∀ p ∈ lines.zipIdx, validLineAt I.toCNF lines p.1 p.2 = true)
+    {k : ℕ} (hk : k < lines.length) {l : Literal ℕ} (hl : l ∈ lines[k].clause)
+    {i : ℕ} (hi : natToSplitVar l.1 = .inl i) : i < I.shared := by
+  obtain ⟨d, hd, hld⟩ := literal_mem_cnf_of_validLines hall k hk l hl
+  have hmem : (.inl i, l.2) ∈ d.relabel natToSplitVar := hi ▸ List.mem_map.2 ⟨l, hld, rfl⟩
+  have hd_app : d.relabel natToSplitVar ∈ I.left.appendShared I.right :=
+    toCNF_relabel_natToSplitVar I ▸ List.mem_map_of_mem (f := Clause.relabel natToSplitVar) hd
+  rcases List.mem_append.1 hd_app with hd' | hd' <;> obtain ⟨e, he, hde⟩ := List.mem_map.1 hd' <;>
+    obtain ⟨⟨j | _, _⟩, hve, hv⟩ := List.mem_map.1 (hde ▸ hmem) <;> cases hv
+  exacts [hsb.1 e he j _ hve, hsb.2 e he j _ hve]
 
-private theorem certWireValue_input {n : ℕ} {G : List (Boolean.Op × List ℕ)} {i : ℕ}
-    (hi : i < n) (a : ℕ → Bool) : certWireValue n G i a = a i := by
-  unfold certWireValue
-  obtain ⟨t, ht⟩ :=
-    prefix_evalCode Boolean.interpretation false (List.ofFn fun i : Fin n => a i) G
-  rw [← ht, List.getD_append _ _ _ _ (by simpa using hi)]
-  simp [hi]
-
-private theorem certWireValue_block {n : ℕ} {G blk : List (Boolean.Op × List ℕ)}
-    (hcode : Program.IsCodeFrom Boolean.signature n 0 (G ++ blk)) {j : ℕ} {op : Boolean.Op}
-    {args : List ℕ} (hg : blk[j]? = some (op, args)) (a : ℕ → Bool) :
-    certWireValue n (G ++ blk) (n + G.length + j) a =
-      Boolean.interpretation op fun k =>
-        args[k.val]?.elim false fun v => certWireValue n (G ++ blk) v a := by
-  have hg' : (G ++ blk)[G.length + j]? = some (op, args) := by
-    rw [List.getElem?_append_right (by omega)]
-    simpa using hg
-  have h := getD_evalCode Boolean.interpretation false (List.ofFn fun i : Fin n => a i)
-    (by simpa using hcode) hg'
-  unfold certWireValue
-  rw [Nat.add_assoc]
-  simpa only [List.length_ofFn] using h
-
-private theorem certWireValue_block_two (j : ℕ) (op : Boolean.Op) {n : ℕ}
-    {G blk : List (Boolean.Op × List ℕ)} {w₁ w₂ : ℕ}
-    (hcode : Program.IsCodeFrom Boolean.signature n 0 (G ++ blk))
-    (hg : blk[j]? = some (op, [w₁, w₂])) (hw₁ : w₁ < n + G.length) (hw₂ : w₂ < n + G.length)
-    (a : ℕ → Bool) :
-    certWireValue n (G ++ blk) (n + G.length + j) a =
-      Boolean.interpretation op fun k =>
-        [certWireValue n G w₁ a, certWireValue n G w₂ a][k.val]?.getD false := by
-  rw [certWireValue_block hcode hg a]
-  congr 1; funext k
-  match k.val with
-  | 0 => exact certWireValue_append_of_lt hw₁ a
-  | 1 => exact certWireValue_append_of_lt hw₂ a
-  | _ + 2 => rfl
-
-private theorem wireValue_replicate_const4 (b : Bool) {n : ℕ}
-    {G : List (Boolean.Op × List ℕ)}
-    (hcode : Program.IsCodeFrom Boolean.signature n 0
-      (G ++ List.replicate 4 (Boolean.Op.const b, []))) :
-    certWireValue n (G ++ List.replicate 4 (Boolean.Op.const b, [])) (n + G.length + 3) =
-      fun _ => b := by
-  funext a
-  exact certWireValue_block hcode (j := 3) (op := .const b) (args := []) rfl a
-
-private theorem isInterpolantAt_resolventGates4 {n : ℕ} {A B : CNF (ℕ ⊕ ℕ)}
-    {G : List (Boolean.Op × List ℕ)} {w₁ w₂ : ℕ} {c₁ c₂ : Clause (ℕ ⊕ (ℕ ⊕ ℕ))}
-    {v : ℕ ⊕ (ℕ ⊕ ℕ)} (hw₁ : w₁ < n + G.length) (hw₂ : w₂ < n + G.length)
-    (hv : ∀ i, v = .inl i → i < n)
-    (hcode : Program.IsCodeFrom Boolean.signature n 0
-      (G ++ Interpolant.resolventGates (n + G.length) w₁ w₂ v))
-    (hg₁ : A.IsInterpolantAt B c₁ (certWireValue n G w₁))
-    (hg₂ : A.IsInterpolantAt B c₂ (certWireValue n G w₂)) :
-    A.IsInterpolantAt B (c₁.resolvent c₂ v)
-      (certWireValue n (G ++ Interpolant.resolventGates (n + G.length) w₁ w₂ v)
-        (n + G.length + 3)) := by
-  rcases v with i | j | k
-  · have hi := hv i rfl
-    convert hg₁.resolvent_inl i hg₂ using 1
-    funext a
-    have e₀ := certWireValue_block hcode (j := 0) (op := .not) (args := [i]) rfl a
-    have e₁ := certWireValue_block hcode (j := 1) (op := .and) (args := [n + G.length, w₁]) rfl a
-    have e₂ := certWireValue_block hcode (j := 2) (op := .and) (args := [i, w₂]) rfl a
-    have e₃ := certWireValue_block hcode (j := 3) (op := .or)
-      (args := [n + G.length + 1, n + G.length + 2]) rfl a
-    simp only [Nat.add_zero] at e₀
-    rw [e₃]
-    simp only [Boolean.interpretation, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.elim, Fin.isValue, Fin.val_zero, Fin.val_one] at e₀ e₁ e₂ e₃ ⊢
-    rw [e₁, e₂, e₀, certWireValue_input hi, certWireValue_append_of_lt hw₁,
-      certWireValue_append_of_lt hw₂]
-  · convert hg₁.resolvent_inr_inl j hg₂ using 1
-    exact funext (certWireValue_block_two 3 .or hcode rfl hw₁ hw₂)
-  · convert hg₁.resolvent_inr_inr k hg₂ using 1
-    exact funext (certWireValue_block_two 3 .and hcode rfl hw₁ hw₂)
+private theorem ofCode_certGatesOf {σ : Signature} {interp : Interpretation σ Bool} {s : ℕ}
+    {constOp : Bool → σ.Op} {step : ℕ → ℕ → ℕ → ℕ ⊕ (ℕ ⊕ ℕ) → List (σ.Op × List ℕ)}
+    {I : SplitCNFInstance} {cert : ProofCert}
+    {Inv : Clause (ℕ ⊕ (ℕ ⊕ ℕ)) → ((ℕ → Bool) → Bool) → Prop}
+    (hs : 0 < s) (hconst : ∀ b, σ.Arity (constOp b) = 0)
+    (hconst_eval : ∀ b f, interp (constOp b) f = b)
+    (hstep_len : ∀ base w₁ w₂ v, (step base w₁ w₂ v).length = s)
+    (hstep_code : ∀ {m w₁ w₂ : ℕ} {v : ℕ ⊕ (ℕ ⊕ ℕ)},
+      w₁ < I.shared + m → w₂ < I.shared + m → (∀ i, v = .inl i → i < I.shared) →
+        Program.IsCodeFrom σ I.shared m (step (I.shared + m) w₁ w₂ v))
+    (hInv_inl : ∀ {d}, d ∈ I.left → Inv (d.relabel (Sum.map id Sum.inl)) (fun _ => false))
+    (hInv_inr : ∀ {d}, d ∈ I.right → Inv (d.relabel (Sum.map id Sum.inr)) (fun _ => true))
+    (hInv_empty : ∀ {f}, Inv [] f → I.left.IsInterpolant I.right f)
+    (hInv_step : ∀ {G : List (σ.Op × List ℕ)} {w₁ w₂ : ℕ} {c₁ c₂ c : Clause (ℕ ⊕ (ℕ ⊕ ℕ))}
+      {v : ℕ ⊕ (ℕ ⊕ ℕ)},
+      w₁ < I.shared + G.length → w₂ < I.shared + G.length → (∀ i, v = .inl i → i < I.shared) →
+      Program.IsCodeFrom σ I.shared 0 (G ++ step (I.shared + G.length) w₁ w₂ v) →
+      (∀ l, l ∈ c ↔ l ∈ c₁.resolvent c₂ v) →
+      Inv c₁ (Interpolant.wireValue interp I.shared G w₁) →
+      Inv c₂ (Interpolant.wireValue interp I.shared G w₂) →
+      Inv c (Interpolant.wireValue interp I.shared (G ++ step (I.shared + G.length) w₁ w₂ v)
+        (I.shared + G.length + (s - 1))))
+    (hsb : I.SharedBounded) (hck : checkCert cert = true) (hform : cert.formula = I.toCNF) :
+    ∃ C : Circuit σ I.shared 1,
+      Circuit.ofCode I.shared 1 (certGatesOf s constOp step I cert.lines,
+        [Interpolant.outputWireOf s I.shared (cert.lines.map ResLine.clause)]) = some C ∧
+      C.size = s * cert.lines.length ∧
+      I.left.IsInterpolant I.right fun a => C.eval interp (fun i => a i) 0 := by
+  obtain ⟨hall, e₀, he₀, hempty₀⟩ := by
+    simpa only [checkCert, hform, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] using hck
+  have hwl {k m : ℕ} (hk : k < m) : I.shared + s * k + (s - 1) < I.shared + s * m := by
+    have := Nat.mul_succ s k ▸ Nat.mul_le_mul_left s hk
+    omega
+  have hrep_wf (t k b) : Program.IsCodeFrom σ I.shared k (List.replicate t (constOp b, [])) := by
+    induction t generalizing k with
+    | zero => trivial
+    | succ _ ih => exact ⟨⟨(hconst b).symm, by simp⟩, ih (k + 1)⟩
+  let InvAt (G) (k) (hk : k < cert.lines.length) :=
+    Inv (cert.lines[k].clause.relabel natToSplitVar)
+      (Interpolant.wireValue interp I.shared G (I.shared + s * k + (s - 1)))
+  have hpref (m) (hm : m ≤ cert.lines.length) :
+      Program.IsCodeFrom σ I.shared 0 (certGatesOf s constOp step I (cert.lines.take m)) ∧
+      ∀ k (hk : k < m), InvAt (certGatesOf s constOp step I (cert.lines.take m)) k
+        (hk.trans_le hm) := by
+    induction m with
+    | zero => exact ⟨trivial, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+    | succ m ih =>
+      have hmlt : m < cert.lines.length := hm
+      obtain ⟨hcode, hprev⟩ := ih hmlt.le
+      rw [show certGatesOf s constOp step I (cert.lines.take (m + 1)) =
+        certGatesOf s constOp step I (cert.lines.take m) ++
+          certLineGatesOf s constOp step I cert.lines[m] m by
+        dsimp only [certGatesOf]
+        rw [List.take_succ_eq_append_getElem hmlt, List.zipIdx_append, List.flatMap_append]
+        simp [List.length_take_of_le hmlt.le]]
+      set Gm := certGatesOf s constOp step I (cert.lines.take m)
+      have hlm : Gm.length = s * m := by
+        simp [Gm, length_certGatesOf constOp hstep_len, List.length_take_of_le hmlt.le]
+      have hv := validLineAt_of_mem_zipIdx hall hmlt
+      refine And.imp_right
+        (fun (hinvm : InvAt (Gm ++ certLineGatesOf s constOp step I cert.lines[m] m) m hmlt)
+          k hk => ?_) ?_
+      · rcases Nat.lt_succ_iff_lt_or_eq.1 hk with hlt | rfl
+        · dsimp only [InvAt]
+          rw [show Interpolant.wireValue interp I.shared
+              (Gm ++ certLineGatesOf s constOp step I cert.lines[m] m)
+              (I.shared + s * k + (s - 1)) =
+              Interpolant.wireValue interp I.shared Gm (I.shared + s * k + (s - 1)) from
+            funext (Interpolant.wireValue_append_of_lt (hlm.symm ▸ hwl hlt))]
+          exact hprev k hlt
+        · exact hinvm
+      dsimp only [InvAt]
+      cases hrule : cert.lines[m].rule with
+      | none =>
+        let b := !decide
+          (cert.lines[m].clause.relabel natToSplitVar ∈ I.left.relabel (Sum.map id Sum.inl))
+        have hblk : certLineGatesOf s constOp step I cert.lines[m] m =
+            List.replicate s (constOp b, []) := by
+          simp only [certLineGatesOf, hrule, Option.elim_none, b]
+          split_ifs with h <;> simp [h]
+        rw [hblk]
+        have hc' := (Program.isCodeFrom_append (σ := σ) 0 Gm
+          (List.replicate s (constOp b, []))).2 ⟨hcode, hrep_wf s _ b⟩
+        refine ⟨hc', ?_⟩
+        rw [← hlm, Interpolant.wireValue_replicate_const hs hconst_eval b hc']
+        by_cases hcA : cert.lines[m].clause.relabel natToSplitVar ∈
+            I.left.relabel (Sum.map id Sum.inl)
+        · obtain ⟨d, hd, hdeq⟩ := List.mem_map.1 hcA
+          rw [← hdeq]
+          simpa [b, hcA] using hInv_inl hd
+        · have hmem : cert.lines[m].clause.relabel natToSplitVar ∈ I.left.appendShared I.right :=
+            toCNF_relabel_natToSplitVar I ▸ List.mem_map_of_mem
+              (f := Clause.relabel natToSplitVar) (by simpa [validLineAt, hrule] using hv)
+          obtain ⟨d, hd, hdeq⟩ := List.mem_map.1 ((List.mem_append.1 hmem).resolve_left hcA)
+          rw [← hdeq]
+          simpa [b, hcA] using hInv_inr hd
+      | some r =>
+        obtain ⟨⟨⟨⟨h₁, h₂⟩, hp₁⟩, -⟩, hres⟩ := by
+          simpa only [validLineAt, hrule, Bool.and_eq_true, decide_eq_true_eq] using hv
+        simp only [List.getD_eq_getElem _ _ (h₁.trans hmlt),
+          List.getD_eq_getElem _ _ (h₂.trans hmlt)] at hp₁ hres
+        have hsh (i) := shared_lt_of_validLines hsb hall (h₁.trans hmlt) hp₁ (i := i)
+        simp only [certLineGatesOf, hrule, Option.elim_some, h₁, h₂, decide_true,
+          Bool.and_self, ↓reduceIte]
+        have hc' := (Program.isCodeFrom_append (σ := σ) 0 Gm
+            (step (I.shared + s * m) (I.shared + s * r.leftIdx + (s - 1))
+              (I.shared + s * r.rightIdx + (s - 1)) (natToSplitVar r.pivot))).2
+          ⟨hcode, by rw [Nat.zero_add, hlm]; exact hstep_code (hwl h₁) (hwl h₂) hsh⟩
+        exact ⟨hc', hlm ▸ hInv_step (hlm.symm ▸ hwl h₁) (hlm.symm ▸ hwl h₂) hsh
+          (by simpa only [hlm] using hc')
+          (fun ⟨v, b⟩ => by simp [← hres, Clause.relabel, Clause.mem_resolvent,
+            ← splitVarToNat_injective.eq_iff])
+          (hprev _ h₁) (hprev _ h₂)⟩
+  exact List.length_map (f := ResLine.clause) (as := cert.lines) ▸
+    Interpolant.ofCode_outputWireOf (I := interp) (clauses := cert.lines.map ResLine.clause)
+      (Inv := fun c => Inv (c.relabel natToSplitVar)) hs
+      (by simp [length_certGatesOf constOp hstep_len])
+      (by simpa only [List.take_length] using (hpref _ le_rfl).1)
+      (List.isEmpty_iff.1 hempty₀ ▸ List.mem_map_of_mem he₀)
+      (fun h0 => hInv_empty (by simpa [Clause.relabel] using h0))
+      fun k hk => by simpa only [List.take_length, List.getElem_map] using
+        (hpref _ le_rfl).2 k (by simpa using hk)
 
 private theorem ofCode_certInterpolantCode {I : SplitCNFInstance} {cert : ProofCert}
     (hsb : I.SharedBounded) (hck : checkCert cert = true) (hform : cert.formula = I.toCNF) :
@@ -1004,191 +802,223 @@ private theorem ofCode_certInterpolantCode {I : SplitCNFInstance} {cert : ProofC
         (cert.lines.zipIdx.flatMap fun p => certLineGates I.shared I.left p.1 p.2,
           [Interpolant.outputWire I.shared (cert.lines.map ResLine.clause)]) = some C ∧
       I.left.IsInterpolant I.right fun a => C.eval Boolean.interpretation (fun i => a i) 0 := by
-  have hid : I.toCNF.relabel natToSplitVar = I.left.appendShared I.right := by
-    simp only [SplitCNFInstance.toCNF, CNF.relabel, List.map_map]
-    refine (List.map_congr_left fun c _ => ?_).trans (List.map_id _)
-    simp only [Function.comp_apply, Clause.relabel, List.map_map]
-    refine (List.map_congr_left fun l _ => ?_).trans (List.map_id _)
-    rcases l with ⟨v, b⟩
-    simp only [Function.comp_apply, Prod.map, id_eq, natToSplitVar_splitVarToNat]
-  simp only [checkCert, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hck
-  obtain ⟨hall, entry₀, hentry₀, hempty₀⟩ := hck
-  rw [hform] at hall
-  obtain ⟨raw, hraw_len, hraw_pf, hraw_spec⟩ :=
-    exists_rawClauses_prefix hall cert.lines.length le_rfl
-  have hshared_lt : ∀ k (hk : k < cert.lines.length), ∀ i b,
-      (.inl i, b) ∈ (raw[k]'(by omega)).relabel natToSplitVar → i < I.shared := by
-    intro k hk i b hl
-    have hrel_pf : (I.left.appendShared I.right).IsProof
-        (raw.reverse.map (Clause.relabel natToSplitVar)) :=
-      hid ▸ hraw_pf.relabel natToSplitVar_injective
-    exact hrel_pf.shared_lt hsb.1 hsb.2 _
-      (List.mem_map_of_mem (List.mem_reverse.2 (List.getElem_mem (by omega)))) i b hl
-  let Gprefix (m : ℕ) :=
-    (cert.lines.take m).zipIdx.flatMap fun p => certLineGates I.shared I.left p.1 p.2
-  have hprefix : ∀ m (hm : m ≤ cert.lines.length),
-      (Gprefix m).length = 4 * m ∧
-      Program.IsCodeFrom Boolean.signature I.shared 0 (Gprefix m) ∧
-      ∀ k (hk : k < m),
-        I.left.IsInterpolantAt I.right ((raw[k]'(by omega)).relabel natToSplitVar)
-          (certWireValue I.shared (Gprefix m) (I.shared + 4 * k + 3)) := by
-    intro m hm
-    induction m with
-    | zero => exact ⟨rfl, trivial, fun k hk => absurd hk (Nat.not_lt_zero k)⟩
-    | succ m ih =>
-      have hmlt : m < cert.lines.length := Nat.lt_of_succ_le hm
-      obtain ⟨hGlen, hGcode, hGinv⟩ := ih (Nat.le_of_lt hmlt)
-      have hGstep : Gprefix (m + 1) =
-          Gprefix m ++ certLineGates I.shared I.left cert.lines[m] m := by
-        dsimp only [Gprefix]
-        rw [List.take_succ_eq_append_getElem hmlt, List.zipIdx_append, List.flatMap_append]
-        simp [List.length_take_of_le (Nat.le_of_lt hmlt)]
-      have hlen' : (Gprefix (m + 1)).length = 4 * (m + 1) := by
-        rw [hGstep, List.length_append, hGlen, length_certLineGates]; omega
-      have hblk_code : Program.IsCodeFrom Boolean.signature I.shared (Gprefix m).length
-          (certLineGates I.shared I.left cert.lines[m] m) := by
-        rw [hGlen]
-        have hspec_m := (hraw_spec m hmlt).2
-        unfold certLineGates
-        cases hrule : cert.lines[m].rule with
-        | none =>
-          simp only [Option.elim_none]
-          split_ifs <;> exact isCodeFrom_replicate_const4 _ _ _
-        | some r =>
-          rw [hrule] at hspec_m
-          obtain ⟨h₁, h₂, hp₁, -, -⟩ := hspec_m
-          simp only [Option.elim_some, h₁, h₂, decide_true, Bool.and_self, ↓reduceIte]
-          refine isCodeFrom_resolventGates4 (by omega) (by omega) fun i hi => ?_
-          exact hshared_lt r.leftIdx (h₁.trans hmlt) i true
-            (hi ▸ List.mem_map.2 ⟨(r.pivot, true), hp₁, rfl⟩)
-      have hcode' : Program.IsCodeFrom Boolean.signature I.shared 0 (Gprefix (m + 1)) := by
-        rw [hGstep, Program.isCodeFrom_append, Nat.zero_add]
-        exact ⟨hGcode, hblk_code⟩
-      refine ⟨hlen', hcode', fun k hk => ?_⟩
-      rcases Nat.lt_succ_iff_lt_or_eq.1 hk with hlt | hk_eq
-      · have hval : certWireValue I.shared (Gprefix (m + 1)) (I.shared + 4 * k + 3) =
-            certWireValue I.shared (Gprefix m) (I.shared + 4 * k + 3) := funext fun a => by
-          rw [hGstep]
-          exact certWireValue_append_of_lt (by omega) a
-        rw [hval]
-        exact hGinv k hlt
-      · subst hk_eq
-        have hspec_m := (hraw_spec k hmlt).2
-        rw [hGstep, show I.shared + 4 * k + 3 = I.shared + (Gprefix k).length + 3 by omega]
-        cases hrule : cert.lines[k].rule with
-        | none =>
-          rw [hrule] at hspec_m
-          obtain ⟨hraw_eq, hmem_toCNF⟩ := hspec_m
-          have hmem_app : cert.lines[k].clause.relabel natToSplitVar ∈
-              I.left.appendShared I.right := by
-            rw [← hid]
-            exact List.mem_map_of_mem hmem_toCNF
-          have hgates_eq : certLineGates I.shared I.left cert.lines[k] k =
-              if decide (cert.lines[k].clause.relabel natToSplitVar ∈
-                I.left.relabel (Sum.map id Sum.inl)) then
-                List.replicate 4 (.const false, [])
-              else List.replicate 4 (.const true, []) := by
-            simp only [certLineGates, hrule, Option.elim_none]
-          rw [hGstep, hgates_eq] at hcode'
-          rw [hgates_eq, hraw_eq]
-          by_cases hcA :
-              cert.lines[k].clause.relabel natToSplitVar ∈ I.left.relabel (Sum.map id Sum.inl)
-          · simp only [hcA, decide_true, ↓reduceIte] at hcode' ⊢
-            rw [wireValue_replicate_const4 false hcode']
-            obtain ⟨d, hd, hdeq⟩ := List.mem_map.1 hcA
-            exact hdeq ▸ CNF.isInterpolantAt_relabel_inl hd
-          · simp only [hcA, decide_false, Bool.false_eq_true, ↓reduceIte] at hcode' ⊢
-            rw [wireValue_replicate_const4 true hcode']
-            have hcB : cert.lines[k].clause.relabel natToSplitVar ∈
-                I.right.relabel (Sum.map id Sum.inr) :=
-              (List.mem_append.1 hmem_app).resolve_left hcA
-            obtain ⟨d, hd, hdeq⟩ := List.mem_map.1 hcB
-            exact hdeq ▸ CNF.isInterpolantAt_relabel_inr hd
-        | some r =>
-          rw [hrule] at hspec_m
-          obtain ⟨h₁, h₂, hp₁, -, hraw_eq⟩ := hspec_m
-          have hgates_eq : certLineGates I.shared I.left cert.lines[k] k =
-              Interpolant.resolventGates (I.shared + (Gprefix k).length)
-                (I.shared + 4 * r.leftIdx + 3) (I.shared + 4 * r.rightIdx + 3)
-                (natToSplitVar r.pivot) := by
-            simp only [certLineGates, hrule, Option.elim_some, h₁, h₂, decide_true, Bool.and_self,
-              ↓reduceIte, hGlen]
-          rw [hGstep, hgates_eq] at hcode'
-          rw [hgates_eq, hraw_eq, Clause.relabel_resolvent natToSplitVar_injective]
-          exact isInterpolantAt_resolventGates4 (by omega) (by omega)
-            (fun i hi => hshared_lt r.leftIdx (h₁.trans hmlt) i true
-              (hi ▸ List.mem_map.2 ⟨(r.pivot, true), hp₁, rfl⟩))
-            hcode' (hGinv r.leftIdx h₁) (hGinv r.rightIdx h₂)
-  obtain ⟨hGlen, hGcode, hGinv⟩ := hprefix cert.lines.length le_rfl
-  have hGfull : Gprefix cert.lines.length =
-      cert.lines.zipIdx.flatMap fun p => certLineGates I.shared I.left p.1 p.2 := by
-    simp [Gprefix]
-  rw [hGfull] at hGlen hGcode hGinv
-  set k := ((cert.lines.map ResLine.clause).map List.isEmpty).idxOf true with hk_def
-  have hk_lt : k < cert.lines.length := by
-    have hmem_true : true ∈ (cert.lines.map ResLine.clause).map List.isEmpty :=
-      List.mem_map.2 ⟨entry₀.clause, List.mem_map_of_mem hentry₀, hempty₀⟩
-    simpa only [List.length_map] using List.idxOf_lt_length_of_mem hmem_true
-  have hck_empty : cert.lines[k].clause = [] := List.isEmpty_iff.1 <| by
-    have hget := List.getElem_idxOf
-      (xs := (cert.lines.map ResLine.clause).map List.isEmpty) (x := true)
-      (by simpa only [List.length_map] using hk_lt)
-    simpa only [List.getElem_map, ← hk_def] using hget
-  have hrawk_empty : raw[k]'(by omega) = [] := List.eq_nil_iff_forall_not_mem.2 fun l hl => by
-    have hl' := ((hraw_spec k hk_lt).1 l).1 hl
-    rw [hck_empty] at hl'
-    exact List.not_mem_nil hl'
-  set code := (cert.lines.zipIdx.flatMap fun p => certLineGates I.shared I.left p.1 p.2,
-    [Interpolant.outputWire I.shared (cert.lines.map ResLine.clause)])
-  have hsome :
-      (Circuit.ofCode I.shared 1 code : Option (Circuit Boolean.signature I.shared 1)).isSome := by
-    rw [Circuit.isSome_ofCode_iff]
-    refine ⟨hGcode, rfl, ?_⟩
-    simp only [code, Interpolant.outputWire, Interpolant.outputWireOf, List.mem_singleton,
-      forall_eq, hGlen, ← hk_def]
-    omega
-  obtain ⟨C, hC⟩ := Option.isSome_iff_exists.1 hsome
-  have hCcode := Circuit.code_of_ofCode_eq_some hC
-  refine ⟨C, hC, ?_⟩
-  have hout : (C.outputs 0).toNat = I.shared + 4 * k + 3 := by
-    have := congrArg Prod.snd hCcode
-    simp only [Circuit.code, code, Interpolant.outputWire, Interpolant.outputWireOf,
-      List.ofFn_succ, List.ofFn_zero, ← hk_def] at this
-    exact (List.cons.inj this).1
-  have hinv := hGinv k hk_lt
-  rw [hrawk_empty, show Clause.relabel natToSplitVar ([] : Clause ℕ) = [] from rfl] at hinv
-  convert hinv.isInterpolant using 2 with a
-  rw [Circuit.eval_eq_getD C Boolean.interpretation false, hout, hCcode]
-  dsimp only [code]
-  rfl
+  obtain ⟨C, hC, -, hint⟩ := ofCode_certGatesOf (σ := Boolean.signature)
+    (interp := Boolean.interpretation) (s := 4) (constOp := Boolean.Op.const)
+    (step := Interpolant.resolventGates)
+    (Inv := fun c f => ∃ c₀, (∀ l, l ∈ c₀ ↔ l ∈ c) ∧ I.left.IsInterpolantAt I.right c₀ f)
+    (by decide) (fun _ => rfl) (fun _ _ => rfl) Interpolant.length_resolventGates
+    isCodeFrom_resolventGates4
+    (fun hd => ⟨_, fun _ => Iff.rfl, CNF.isInterpolantAt_relabel_inl hd⟩)
+    (fun hd => ⟨_, fun _ => Iff.rfl, CNF.isInterpolantAt_relabel_inr hd⟩)
+    (fun ⟨c₀, hc₀, hi⟩ =>
+      ((List.eq_nil_iff_forall_not_mem.2 fun l hl => List.not_mem_nil ((hc₀ l).1 hl)) ▸
+        hi).isInterpolant)
+    (fun {G w₁ w₂ _ _ c v} hw₁ hw₂ hv hcode hiff ⟨c₁, h₁, hi₁⟩ ⟨c₂, h₂, hi₂⟩ => by
+      refine ⟨c₁.resolvent c₂ v,
+        fun l => by simp [hiff, Clause.mem_resolvent, h₁, h₂], ?_⟩
+      rcases v with i | j | k
+      · convert hi₁.resolvent_inl i hi₂ using 1
+        funext a
+        have blk {j op args}
+            (hg : (Interpolant.resolventGates (I.shared + G.length) w₁ w₂ (.inl i))[j]? =
+              some (op, args)) :=
+          Interpolant.wireValue_block Boolean.interpretation hcode hg a
+        simp only [blk (j := 3) rfl, blk (j := 1) rfl, blk (j := 2) rfl,
+          Nat.add_zero (I.shared + G.length) ▸ blk (j := 0) rfl, Boolean.interpretation,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.elim, Fin.isValue, Fin.val_zero,
+          Fin.val_one, Interpolant.wireValue_input (hv i rfl),
+          Interpolant.wireValue_append_of_lt hw₁, Interpolant.wireValue_append_of_lt hw₂]
+      · exact (funext (Interpolant.wireValue_block_two Boolean.interpretation 3 .or hcode rfl
+          hw₁ hw₂)).symm ▸ hi₁.resolvent_inr_inl j hi₂
+      · exact (funext (Interpolant.wireValue_block_two Boolean.interpretation 3 .and hcode rfl
+          hw₁ hw₂)).symm ▸ hi₁.resolvent_inr_inr k hi₂)
+    hsb hck hform
+  exact ⟨C, hC, hint⟩
 
 /-- **Unconditional polynomial-time interpolation for `Resolution.proofSystem`**
 [Krajicek1997], [Pudlak1997]: `Resolution.proofSystem` extracts De Morgan interpolant circuits
 directly from deduplicated `ProofCert`s in polynomial time (four gates per line). -/
 theorem proofSystem_hasPolyTimeInterpolation : proofSystem.HasPolyTimeInterpolation := by
-  let extract : SplitCNFInstance × List Bool → List (Boolean.Op × List ℕ) × List ℕ := fun p =>
-    certInterpolantCode p.1 (proofCertDecoder.decode p.2)
-  have hextract : ComputableInPolyTime extract (encProd encSplitCNF encBits) Boolean.encCode :=
+  refine ⟨fun p => certInterpolantCode p.1 (proofCertDecoder.decode p.2),
     computableInPolyTime_certInterpolantCode.comp
-      ((fst encSplitCNF encBits).prod (proofCertDecoder.computableInPolyTime.comp (snd _ _)))
-  refine ⟨extract, hextract, fun I π hsb hπ => ?_⟩
-  rw [proofSystem_apply] at hπ
-  set cert := proofCertDecoder.decode π
-  have hact_ck : checkCert (activeCert cert) = true := by
-    unfold activeCert
+      ((fst encSplitCNF encBits).prod (proofCertDecoder.computableInPolyTime.comp (snd _ _))),
+    fun I π hsb hπ =>
+      ofCode_certInterpolantCode hsb (cert := activeCert (proofCertDecoder.decode π)) ?_ ?_⟩
+  · unfold activeCert
     split_ifs with h
     · exact h
     · decide
-  have hact_form : (activeCert cert).formula = I.toCNF := by
+  · rw [proofSystem_apply, evalCert] at hπ
     unfold activeCert
-    unfold evalCert at hπ
     split_ifs at hπ ⊢ <;> exact hπ
-  exact ofCode_certInterpolantCode hsb hact_ck hact_form
 
 /-- **Unconditional feasible interpolation for `Resolution.proofSystem`**
 [Krajicek1997], [Pudlak1997]. -/
 theorem proofSystem_hasFeasibleInterpolation : proofSystem.HasFeasibleInterpolation :=
   proofSystem_hasPolyTimeInterpolation.hasFeasibleInterpolation
+
+/-! ### Direct polynomial-time monotone interpolation from deduplicated `ProofCert`s -/
+
+/-- **Deduplicated monotone interpolant circuit code** ([Pudlák, Theorem 2][Pudlak1997]) extracted
+from a forward-ordered `List.eraseDups`-deduplicated `Resolution.ProofCert`, falling back to a
+single empty-clause line when `checkCert cert = false` so total `Resolution.proofSystem` proof
+bitstrings are supported. Emits two monotone gates per certificate line and selects the wire of the
+first empty clause. -/
+@[expose] def certMonotoneInterpolantCode (I : SplitCNFInstance) (cert : ProofCert) :
+    List (Monotone.Op × List ℕ) × List ℕ :=
+  let lines : List ResLine := if checkCert cert then cert.lines else [⟨[], none⟩]
+  (lines.zipIdx.flatMap fun p =>
+      p.1.rule.elim
+        (if decide (p.1.clause.relabel natToSplitVar ∈ I.left.relabel (Sum.map id Sum.inl)) then
+          [(.const false, []), (.const false, [])]
+        else
+          [(.const true, []), (.const true, [])])
+        fun r =>
+          if decide (r.leftIdx < p.2) && decide (r.rightIdx < p.2) then
+            MonotoneInterpolant.resolventGates (MonotoneInterpolant.positive I.left)
+              (I.shared + 2 * p.2) (I.shared + 2 * r.leftIdx + 1) (I.shared + 2 * r.rightIdx + 1)
+              (natToSplitVar r.pivot)
+          else
+            [(.const false, []), (.const false, [])],
+    [MonotoneInterpolant.outputWire I.shared (lines.map ResLine.clause)])
+
+private theorem certMonotoneInterpolantCode_eq (I : SplitCNFInstance) (cert : ProofCert) :
+    certMonotoneInterpolantCode I cert =
+      let lines := if checkCert cert then cert.lines else [⟨[], none⟩]
+      (certGatesOf 2 Monotone.Op.const
+          (MonotoneInterpolant.resolventGates (MonotoneInterpolant.positive I.left)) I lines,
+        [MonotoneInterpolant.outputWire I.shared (lines.map ResLine.clause)]) :=
+  rfl
+
+/-- `certMonotoneInterpolantCode` emits `2 * cert.lines.length` gates on accepted certificates (and
+`2` gates on rejected ones). -/
+@[simp] theorem length_certMonotoneInterpolantCode (I : SplitCNFInstance) (cert : ProofCert) :
+    (certMonotoneInterpolantCode I cert).1.length =
+      2 * if checkCert cert then cert.lines.length else 1 := by
+  rw [certMonotoneInterpolantCode_eq]
+  split_ifs <;> simp [length_certGatesOf Monotone.Op.const
+    MonotoneInterpolant.length_resolventGates]
+
+private theorem computableInPolyTime_monotonePositive :
+    ComputableInPolyTime (MonotoneInterpolant.positive (X := ℕ) (Y := ℕ))
+      encSplitHalfCNF encBool := by
+  have hr : ∀ v : ℕ ⊕ ℕ, v.isRight = v.elim (fun _ => false) (fun _ => true) := by
+    rintro (_ | _) <;> rfl
+  unfold MonotoneInterpolant.positive
+  simp only [hr]
+  realize_ppt
+
+private theorem computableInPolyTime_monotoneResolventGates :
+    ComputableInPolyTime
+      (fun p : ((Bool × ℕ) × (ℕ × ℕ)) × (ℕ ⊕ (ℕ ⊕ ℕ)) =>
+        MonotoneInterpolant.resolventGates p.1.1.1 p.1.1.2 p.1.2.1 p.1.2.2 p.2)
+      (encProd (encProd (encProd encBool encNat) (encProd encNat encNat)) encSplitVar)
+      (encList Monotone.encGate) := by
+  have heq : ∀ pos b x y (u : ℕ ⊕ (ℕ ⊕ ℕ)), MonotoneInterpolant.resolventGates pos b x y u =
+      u.elim
+        (fun i => if pos then [(.or, [i, x]), (.and, [b, y])]
+          else [(.and, [i, y]), (.or, [b, x])])
+        (fun yz => yz.elim
+          (fun _ => [(.const false, []), (.or, [x, y])])
+          (fun _ => [(.const false, []), (.and, [x, y])])) :=
+    fun _ _ _ _ => by rintro (_ | _ | _) <;> rfl
+  simp only [heq]
+  realize_ppt
+
+/-- **Deduplicated monotone interpolant extraction in polynomial time**
+([Pudlák, Theorem 2][Pudlak1997]): `Resolution.certMonotoneInterpolantCode` runs in time polynomial
+in `|encSplitCNF I| + |encProofCert cert|`. Combined with `Resolution.exists_checkCert_of_isProof`
+(compiling any `s`-line `CNF.IsProof` refutation into an accepted `List.eraseDups`-deduplicated
+`ProofCert` of bit-length `O(s * (|encCNF I.toCNF| + log s))`), this eliminates exponential
+duplicate-literal blowup on DAG refutations. -/
+theorem computableInPolyTime_certMonotoneInterpolantCode :
+    ComputableInPolyTime
+      (fun p : SplitCNFInstance × ProofCert => certMonotoneInterpolantCode p.1 p.2)
+      (encProd encSplitCNF encProofCert) Monotone.encCode := by
+  have hrelC := Clause.computableInPolyTime_relabel computableInPolyTime_natToSplitVar
+  have hrelA := CNF.computableInPolyTime_relabel computableInPolyTime_sumMap_inl
+  have hpos := computableInPolyTime_monotonePositive
+  have hrg := computableInPolyTime_monotoneResolventGates
+  unfold certMonotoneInterpolantCode MonotoneInterpolant.outputWire Interpolant.outputWireOf
+  realize_ppt
+
+/-- **Soundness and linear gate bound for deduplicated monotone interpolant extraction**
+([Pudlák, Theorem 2][Pudlak1997]): on any accepted deduplicated `ProofCert`
+(`checkCert cert = true`) for `I.toCNF` with `I.SharedBounded` and shared variables occurring only
+positively in `I.left` or only negatively in `I.right`, `certMonotoneInterpolantCode I cert`
+decodes to a monotone circuit of size `2 * cert.lines.length` computing an interpolant of `I.left`
+and `I.right`. -/
+theorem ofCode_certMonotoneInterpolantCode {I : SplitCNFInstance} {cert : ProofCert}
+    (hsb : I.SharedBounded)
+    (hpol : (∀ d ∈ I.left, ∀ i b, (.inl i, b) ∈ d → b = true) ∨
+      ∀ d ∈ I.right, ∀ i b, (.inl i, b) ∈ d → b = false)
+    (hck : checkCert cert = true) (hform : cert.formula = I.toCNF) :
+    ∃ C : Circuit Monotone.signature I.shared 1,
+      Circuit.ofCode I.shared 1 (certMonotoneInterpolantCode I cert) = some C ∧
+      C.size = 2 * cert.lines.length ∧
+      I.left.IsInterpolant I.right
+        fun a => C.eval Monotone.interpretation (fun i => a i) 0 := by
+  let pos := MonotoneInterpolant.positive I.left
+  have hpos (hp : pos = true) := MonotoneInterpolant.positive_eq_true_iff.1 hp
+  have hneg (hp : pos = false) := hpol.resolve_left fun h' =>
+    Bool.false_ne_true (hp ▸ MonotoneInterpolant.positive_eq_true_iff.2 h')
+  rw [certMonotoneInterpolantCode_eq, ite_eq_left hck]
+  exact ofCode_certGatesOf (σ := Monotone.signature) (interp := Monotone.interpretation) (s := 2)
+    (constOp := Monotone.Op.const) (step := MonotoneInterpolant.resolventGates pos)
+    (Inv := I.left.IsMonotoneInterpolantAt I.right pos)
+    (by decide) (fun _ => rfl) (fun _ _ => rfl) MonotoneInterpolant.length_resolventGates
+    MonotoneInterpolant.isCodeFrom_resolventGates
+    (fun hd => CNF.isMonotoneInterpolantAt_relabel_inl hpos hd)
+    (fun hd => CNF.isMonotoneInterpolantAt_relabel_inr hneg hd)
+    (fun h0 => h0.isInterpolant)
+    (fun hw₁ hw₂ hv hcode hiff hg₁ hg₂ =>
+      (MonotoneInterpolant.isMonotoneInterpolantAt_resolventGates
+        hw₁ hw₂ hv hcode hg₁ hg₂).of_subset fun l hl => (hiff l).2 hl)
+    hsb hck hform
+
+/-- **Uniform polynomial-time monotone interpolation for `Resolution.proofSystem`**
+([Pudlák, Theorem 2][Pudlak1997]): extracting via `certMonotoneInterpolantCode` and
+`proofCertDecoder.decode` runs in polynomial time in `|encSplitCNF I| + |π|` and, on every
+`I : SplitCNFInstance` satisfying `I.SharedBounded` and either Pudlák polarity condition and every
+`Resolution.proofSystem`-refutation `π` of `I.toCNF`, outputs the `Monotone.encCode` of a monotone
+circuit computing an interpolant of `I.left` and `I.right`. -/
+theorem exists_polyTime_monotoneInterpolant_proofSystem :
+    ∃ extract : SplitCNFInstance × List Bool → List (Monotone.Op × List ℕ) × List ℕ,
+      ComputableInPolyTime extract (encProd encSplitCNF encBits) Monotone.encCode ∧
+      ∀ (I : SplitCNFInstance) (π : List Bool),
+        I.SharedBounded →
+        ((∀ d ∈ I.left, ∀ i b, (.inl i, b) ∈ d → b = true) ∨
+          ∀ d ∈ I.right, ∀ i b, (.inl i, b) ∈ d → b = false) →
+        proofSystem π = I.toCNF →
+        ∃ C : Circuit Monotone.signature I.shared 1,
+          Circuit.ofCode I.shared 1 (extract (I, π)) = some C ∧
+          I.left.IsInterpolant I.right
+            fun a => C.eval Monotone.interpretation (fun i => a i) 0 := by
+  refine ⟨fun p => certMonotoneInterpolantCode p.1 (proofCertDecoder.decode p.2),
+    by
+      have := computableInPolyTime_certMonotoneInterpolantCode
+      have := proofCertDecoder.computableInPolyTime
+      realize_ppt,
+    fun I π hsb hpol hπ => ?_⟩
+  let raw := proofCertDecoder.decode π
+  let cert := activeCert raw
+  have hck : checkCert cert = true := by
+    unfold cert activeCert
+    split_ifs with h
+    · exact h
+    · decide
+  have hform : cert.formula = I.toCNF := by
+    rw [proofSystem_apply, evalCert] at hπ
+    unfold cert activeCert
+    split_ifs at hπ ⊢ <;> exact hπ
+  have heq : certMonotoneInterpolantCode I raw = certMonotoneInterpolantCode I cert := by
+    unfold cert activeCert
+    split_ifs with h
+    · rfl
+    · have h0 : checkCert ⟨[[]], [⟨[], none⟩]⟩ = true := by decide
+      simp only [certMonotoneInterpolantCode_eq, h, h0, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨C, hC, -, hint⟩ := ofCode_certMonotoneInterpolantCode hsb hpol hck hform
+  exact ⟨C, by simpa only [raw, heq] using hC, hint⟩
 
 /-! ### Closure under restrictions for `Resolution.proofSystem` -/
 
@@ -1205,41 +1035,27 @@ theorem proofSystem_closedUnderRestrictions : proofSystem.ClosedUnderRestriction
   · obtain ⟨ls, hproof, hnil, hlen_ls⟩ := isProof_of_checkCert hck
     obtain ⟨ls', hproof', hsub, ks, hks, -, hF⟩ := hproof.restrictBy ρ
     obtain ⟨c₀, hc₀, hsub₀⟩ := hsub [] hnil (by simp)
-    have hnil' : [] ∈ ls' := List.sublist_nil.1 hsub₀ ▸ hc₀
-    have hlen' : ls'.length ≤ ls.length := by
-      have := hF.length_eq
-      have := hks.length_le
-      omega
-    obtain ⟨π', hπ'_eq, hπ'_len⟩ :=
-      exists_proof_of_refutableInSize ⟨ls', hproof', hnil', hlen'⟩
-    refine ⟨π', ?_, ?_⟩
-    · rw [hπ'_eq, proofSystem_apply, evalCert, ← hcert]
-      simp only [hck, ↓reduceIte]
-    · set M := (encProofCert cert).length
-      have hM_le : M ≤ qDec.eval π.length := hqDec π
-      have hform_le : (encCNF (cert.formula.restrictBy ρ)).length ≤ M := by
-        have hcert_f : (encCNF cert.formula).length ≤ M := by
-          dsimp only [M]; enc_len [encProofCert_apply]
-        have hflt : (encCNF (cert.formula.restrictBy ρ)).length ≤ (encCNF cert.formula).length := by
-          unfold CNF.restrictBy encCNF
-          exact (length_encList_map_le _ _ fun _ _ =>
-            length_encList_sublist _ List.filter_sublist).trans
-            (length_encList_sublist _ List.filter_sublist)
-        exact hflt.trans hcert_f
-      have hls_M : ls.length ≤ M := by
-        have hlines_M : (encList encResLine cert.lines).length ≤ M := by
-          dsimp only [M]; enc_len [encProofCert_apply]
-        exact (hlen_ls ▸ SizedListEncoding.length_le (encA := encResLine)
-          (encL := encList encResLine) cert.lines).trans hlines_M
-      have hsize_le : ls.length.size ≤ M :=
-        (Nat.size_le.2 Nat.lt_two_pow_self).trans hls_M
-      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_pow,
-        Polynomial.eval_X]
-      nlinarith
-  · refine ⟨π, ?_, ?_⟩
-    · simp only [proofSystem_apply, evalCert, ← hcert, hck, CNF.restrictBy]
-      rfl
-    · simp only [Polynomial.eval_add, Polynomial.eval_X]
-      omega
+    obtain ⟨π', hπ'_eq, hπ'_len⟩ := exists_proof_of_refutableInSize
+      ⟨ls', hproof', List.sublist_nil.1 hsub₀ ▸ hc₀, hF.length_eq.le.trans hks.length_le⟩
+    refine ⟨π', by simp [hπ'_eq, proofSystem_apply, evalCert, ← hcert, hck], ?_⟩
+    set M := (encProofCert cert).length
+    have hform_le : (encCNF (cert.formula.restrictBy ρ)).length ≤ M :=
+      ((length_encList_map_le _ _ fun _ _ =>
+        length_encList_sublist _ List.filter_sublist).trans
+        (length_encList_sublist _ List.filter_sublist)).trans
+        (show (encCNF cert.formula).length ≤ (encProofCert cert).length by
+          enc_len [encProofCert_apply, encCNF, encClause])
+    have hls_M : ls.length ≤ M :=
+      (hlen_ls ▸ SizedListEncoding.length_le (encA := encResLine)
+        (encL := encList encResLine) cert.lines).trans
+        (show (encList encResLine cert.lines).length ≤ (encProofCert cert).length by
+          enc_len [encProofCert_apply])
+    have hsize_le : ls.length.size ≤ M := (Nat.size_le.2 Nat.lt_two_pow_self).trans hls_M
+    have hM_le : M ≤ qDec.eval π.length := hqDec π
+    simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_pow,
+      Polynomial.eval_X]
+    nlinarith
+  · exact ⟨π, by simp [proofSystem_apply, evalCert, ← hcert, hck, CNF.restrictBy],
+      by simp [Polynomial.eval_add, Polynomial.eval_X]⟩
 
 end Cslib.Logic.PL.Resolution

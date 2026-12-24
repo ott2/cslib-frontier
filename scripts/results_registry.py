@@ -21,6 +21,7 @@ import subprocess
 import sys
 from urllib.parse import quote
 
+import bib_loader
 import check_hygiene
 import lean_outputs
 
@@ -450,8 +451,7 @@ def validate(
     from_source: bool = False,
     legacy_unverified_reviewed: frozenset[str] = LEGACY_UNVERIFIED_REVIEWED_IDS,
 ) -> None:
-    bib_text = (root / "references.bib").read_text(encoding="utf-8")
-    bib_keys = set(check_hygiene.BIB_KEY_RE.findall(bib_text))
+    bib_keys = set(bib_loader.load_bibliography_keys(root))
     ids: set[str] = set()
     declarations: set[str] = set()
     reg_line_counts: dict[str, int] = {}
@@ -906,19 +906,14 @@ def collect_from_source(root: Path | None = None) -> list[dict]:
 
 
 def bibliography_links(root: Path) -> dict[str, str]:
-    text = (root / "references.bib").read_text(encoding="utf-8")
-    newlines = _newline_offsets(text)
-    return {
-        m.group(1): REPOSITORY + "references.bib#L" + str(_line_number(newlines, m.start()))
-        for m in check_hygiene.BIB_KEY_RE.finditer(text)
-    }
+    return bib_loader.load_bibliography_links(root, REPOSITORY)
 
 
 def _format_sources_line(entry: dict, links: dict[str, str]) -> str:
     review = entry.get("source_review", "recorded")
     is_original = bool(entry.get("original", False))
     if not entry["sources"] and is_original:
-        label = f"Provenance ({review}): library-original result (no external source endpoint)"
+        label = f"Provenance ({review}): independent formulation (no external source endpoint)"
     else:
         sources = [
             f"[{r['bib_key']}]({links[r['bib_key']]})"
@@ -934,7 +929,7 @@ def _format_sources_line(entry: dict, links: dict[str, str]) -> str:
             )
             for r in entry["sources"]
         ]
-        prefix = "Original result; background references" if is_original else "References"
+        prefix = "Independent formulation with background references" if is_original else "References"
         label = f"{prefix} ({review}): " + ", ".join(sources)
     reg_file = entry.get("registry_file")
     reg_line = entry.get("registry_line")
@@ -973,7 +968,7 @@ def markdown(entries: list[dict], root: Path = ROOT, papers: bool = False) -> st
             groups.setdefault(key, []).append(entry)
 
     def render_entry(entry: dict) -> None:
-        heading = entry["title"] + (" *(original)*" if entry.get("original") else "")
+        heading = entry["title"] + (" *(independent formulation)*" if entry.get("original") else "")
         lines.extend([f"### {heading}", "", entry["scope"], ""])
         for name in entry["theorems"]:
             target = API + entry["module"].replace(".", "/") + ".html#" + quote(name)
@@ -991,7 +986,7 @@ def markdown(entries: list[dict], root: Path = ROOT, papers: bool = False) -> st
         for entry in results:
             render_entry(entry)
     if papers and original_only:
-        lines.extend(["## Original results (no external source)", ""])
+        lines.extend(["## Independent formulations without background references", ""])
         for entry in original_only:
             render_entry(entry)
     return "\n".join(lines)
@@ -1019,7 +1014,7 @@ def topics_report(entries: list[dict]) -> str:
     lines = [
         "# Results registry taxonomy and review status",
         "",
-        f"- **Results:** {len(enriched)} ({originals} library-original; "
+        f"- **Results:** {len(enriched)} ({originals} independent formulations; "
         f"{verified_locators}/{len(enriched)} with complete theorem/locator fields)",
         f"- **Topics:** {distinct_raw} authored topic string(s) mapped to "
         f"{distinct_canon} canonical topic(s) across {len(active_areas)} area(s)",
@@ -1150,7 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
                 1 for e in entries if e["review_status"] == "external_agent_reviewed"
             )
             orig = sum(1 for e in entries if e["original"])
-            orig_part = f"; {orig} original" if orig else ""
+            orig_part = f"; {orig} independent formulations" if orig else ""
             print(
                 f"{len(entries)} result groups{orig_part}; "
                 f"{sum(len(e['theorems']) for e in entries)} theorems; "

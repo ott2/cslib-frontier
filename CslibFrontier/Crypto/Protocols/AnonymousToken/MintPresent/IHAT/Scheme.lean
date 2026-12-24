@@ -64,7 +64,7 @@ reductions are not proved here and are tracked under `#7068`.
 * `Cslib.Crypto.AnonymousToken.MintPresent.IhatConfig`,
   `Cslib.Crypto.AnonymousToken.MintPresent.commitProveIHAT`: generic Commit-and-Prove IHAT
   configuration and `IHAT.Scheme` instantiation (scanning `params.anchors` with
-  `List.findLastMatchIdx?`).
+  `Cslib.ForMathlib.List.findLastMatchIdx?`).
 
 ## Main results
 
@@ -129,6 +129,12 @@ structure IhatComMsg (NfKey Context : Type) where
   /-- Issuance context `ctx_iss`. -/
   ctxIss : Context
   deriving DecidableEq
+
+instance {NfKey Context : Type} [Nontrivial NfKey] [Nonempty Context] :
+    Nontrivial (IhatComMsg NfKey Context) :=
+  let ⟨k₀, k₁, hne⟩ := exists_pair_ne NfKey
+  let ⟨ctx⟩ := ‹Nonempty Context›
+  ⟨⟨⟨k₀, ctx⟩, ⟨k₁, ctx⟩, fun h => hne (congrArg IhatComMsg.nfKey h)⟩⟩
 
 /-- Public statement for the IHAT issuance proof system. -/
 structure IhatIssueStmt (Context Com : Type) where
@@ -379,7 +385,7 @@ structure IhatConfig (C : IhatCarriers) [DecidableEq C.PK] where
     else
       let c := cfg.mint.com.eval ⟨tok.nfKey, params.ctxIss⟩ tok.r
       let tgt := cfg.mint.tag c params.ctxIss
-      match List.findLastMatchIdx? (fun pk => cfg.mint.sig.verify pk tgt tok.sig)
+      match Cslib.ForMathlib.List.findLastMatchIdx? (fun pk => cfg.mint.sig.verify pk tgt tok.sig)
           params.anchors with
       | none => pure none
       | some idx => do
@@ -461,11 +467,11 @@ theorem commitProveIHAT_redeemCorrect_withinCaps (cfg : IhatConfig C)
       simp only [hval.validAnchors, hcaps, hval.showIndex_lt, decide_true, Bool.and_self]
     have hsig' := hval.ctxIss_eq ▸ hsig
     dsimp only at hsig'
-    obtain ⟨idx, hidx⟩ := List.exists_findLastMatchIdx?_eq_some_of_mem
+    obtain ⟨idx, hidx⟩ := Cslib.ForMathlib.List.exists_findLastMatchIdx?_eq_some_of_mem
       (p := fun pk => cfg.mint.sig.verify pk
         (cfg.mint.tag (cfg.mint.com.eval ⟨nfKey, params.ctxIss⟩ r) params.ctxIss) _)
       hval.issuer_mem hsig'
-    obtain ⟨hi, hsigIdx, _⟩ := List.findLastMatchIdx?_eq_some_iff.mp hidx
+    obtain ⟨hi, hsigIdx, _⟩ := Cslib.ForMathlib.List.findLastMatchIdx?_eq_some_iff.mp hidx
     dsimp only [commitProveIHAT] at hrreq ⊢
     simp only [hguard, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hidx] at hrreq
     supp_cases hrreq with ⟨pf, hpf, rfl⟩

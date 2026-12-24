@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.Graph.Digraph
 public import CslibFrontier.Computability.Complexity.Problems.Graph.ReducedLaplacian
 public import CslibFrontier.Foundations.Combinatorics.Digraph.MatrixTree
 public import CslibFrontier.Foundations.Combinatorics.Multidigraph.Arborescence
@@ -23,7 +24,6 @@ Polynomial-time evaluation of spanning in-arborescence counts for both simple di
 
 ## Main definitions
 
-* `Cslib.Complexity.Graph.toDigraph`: simple digraph induced by `G` on `{v // v ∈ G.vertices}`.
 * `Cslib.Complexity.Graph.digraphInArborescenceCount`: reduced Laplacian determinant counting
   simple-digraph spanning in-arborescences rooted at `r` (`0` if `r ∉ G.vertices`).
 * `Cslib.Complexity.Graph.validArcs`, `.arcSrc`, `.arcTgt`: list of pairs in `G.edges` whose
@@ -36,7 +36,8 @@ Polynomial-time evaluation of spanning in-arborescence counts for both simple di
 ## Main results
 
 * `Cslib.Complexity.Graph.digraphInArborescenceCount_eq_natCard`: exact count equality for
-  `G.toDigraph` (`Digraph.det_laplacian_adjMatrix_submatrix_eq_natCard_isInArborescence`).
+  `G.toDigraph`
+  (`Cslib.ForMathlib.Digraph.det_laplacian_adjMatrix_submatrix_eq_natCard_isInArborescence`).
 * `Cslib.Complexity.Graph.computableInPolyTime_digraphInArborescenceCount`,
   `Cslib.Complexity.Graph.computableInPolyTime_natCard_digraphIsInArborescence`: polynomial-time
   computability on `encProd encGraph encNat`.
@@ -54,6 +55,7 @@ public section
 namespace Cslib.Complexity.Graph
 
 open Turing MultiTapeTM
+open Cslib.ForMathlib.Digraph (det_laplacian_adjMatrix_submatrix_eq_natCard_isInArborescence)
 
 private theorem ite_any_distinctVertices_eq_dite {α : Type*} (G : Graph) (r : ℕ)
     (t : α) (f : r ∈ G.vertices → α) (z : α)
@@ -69,12 +71,6 @@ private theorem ite_any_distinctVertices_eq_dite {α : Type*} (G : Graph) (r : �
     rw [ite_eq_right hany, dite_eq_right hr]
 
 /-! ### Simple-digraph spanning in-arborescences -/
-
-/-- The simple digraph induced by `G` on its declared vertices: `u → v` holds iff `(u.1, v.1)`
-appears in `G.edges`. -/
-@[expose]
-def toDigraph (G : Graph) : Digraph {v // v ∈ G.vertices} where
-  Adj u v := (u.val, v.val) ∈ G.edges
 
 /-- Entry `(u, v)` of the out-degree integer Laplacian of `G.toDigraph`. -/
 @[expose]
@@ -144,7 +140,7 @@ theorem digraphInArborescenceCount_eq_natCard (G : Graph) (r : ℕ) :
       (Cslib.ForMathlib.Digraph.adjMatrix ℤ G.toDigraph).laplacian G.digraphLaplacianEntry
       fun u v _ _ => G.digraphLaplacianEntry_eq ⟨u.val, Graph.mem_distinctVertices.1 u.property⟩
         ⟨v.val, Graph.mem_distinctVertices.1 v.property⟩,
-    Digraph.det_laplacian_adjMatrix_submatrix_eq_natCard_isInArborescence]
+    det_laplacian_adjMatrix_submatrix_eq_natCard_isInArborescence]
   exact Int.toNat_natCast _
 
 /-! ### Multidigraph spanning in-arborescences -/

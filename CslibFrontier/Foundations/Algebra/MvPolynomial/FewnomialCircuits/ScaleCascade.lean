@@ -27,14 +27,17 @@ This module constructs, for every `k : ℕ`, an integer-weighted 1D Gale logarit
 
 ## Main definitions
 
-* `MvPolynomial.ScaleCascade`: inductive bundle of integer weights `w`, strictly increasing shifts
-  `b`, constant offset `c`, and `k + 2` strictly alternating sign-change nodes `t`.
-* `MvPolynomial.scaleCascade`: inductive construction of `ScaleCascade k` for all `k : ℕ`.
+* `Cslib.ForMathlib.MvPolynomial.ScaleCascade`: inductive bundle of integer weights `w`, strictly
+  increasing shifts `b`, constant offset `c`, and `k + 2` strictly alternating sign-change nodes
+  `t`.
+* `Cslib.ForMathlib.MvPolynomial.scaleCascade`: inductive construction of `ScaleCascade k` for all
+  `k : ℕ`.
 
 ## Main results
 
-* `MvPolynomial.scaleCascade_zeros_eq`: every `sc : ScaleCascade n` has **exactly `n + 1`**
-  zeros in its positivity chamber, and every zero is simple (its derivative is nonzero).
+* `Cslib.ForMathlib.MvPolynomial.scaleCascade_zeros_eq`: every `sc : ScaleCascade n` has
+  **exactly `n + 1`** zeros in its positivity chamber, and every zero is simple (its derivative is
+  nonzero).
 
 ## Implementation notes
 
@@ -49,12 +52,13 @@ in `GaleCircuits`.
 
 ## References
 
-* F. Bihan, *J. London Math. Soc.* 2007 [exact locator not verified offline].
+* F. Bihan, *J. London Math. Soc.* 75(1):116-132, 2007 (arXiv:math/0509219, Theorem A p. 2 and
+  Theorem 3.7 p. 17).
 -/
 
 public section
 
-namespace MvPolynomial
+namespace Cslib.ForMathlib.MvPolynomial
 
 open Finset
 open scoped BigOperators
@@ -581,6 +585,6 @@ lemma scaleCascade_zeros_eq {n : ℕ} (sc : ScaleCascade n) :
     (hZΦ_eq ▸ hZΦ_ncard) (hZΦ_eq ▸ hs)
   simpa only [a, wR, mul_one, one_mul] using hsimp
 
-end MvPolynomial
+end Cslib.ForMathlib.MvPolynomial
 
 end

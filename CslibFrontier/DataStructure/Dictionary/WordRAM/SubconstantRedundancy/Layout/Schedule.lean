@@ -52,6 +52,8 @@ Intermediate Word-RAM layout module toward `#5349` ([LiLiangYuZhou2024, Section 
 
 * `Layout.validRegime_poly_mul_n_le_univ`, `canonical_idBits_le_mul_log`,
   `routerRightUniv_le_paddedUniv`: polynomial universe-gap and per-level width/universe bounds.
+* `workTmpHdrOffOf_add_leafHdrBits_lt_forestBitOffOf`: strict bound placing the staged minimap
+  header scratch slot below `forestBitOffOf` for every `TreeSchedule`.
 * `canonical_leaf_scale_bounds`, `canonical_sub3TotalBits_add_idBits3_le`: leaf-scale and level-3
   DFS bit-budget bounds.
 
@@ -148,11 +150,9 @@ theorem canonical_idBits_le_mul_log {U V n R p_min q_min p_max q_max ℓ : ℕ}
   let P := canonicalSchedule h
   set L := Nat.log 2 n
   have hL4 : 4 ≤ L := h.four_le_log
-  have hnf_le_n : P.nFloor ℓ ≤ n := by
-    have hmul : P.numNodes ℓ * P.nFloor ℓ ≤ n := by
-      rw [canonicalSchedule_nFloor_div_eq h hℓ]
-      exact Nat.mul_div_le n _
-    exact (Nat.le_mul_of_pos_left _ (P.numNodes_pos ℓ)).trans hmul
+  have hnf_le_n : P.nFloor ℓ ≤ n :=
+    (Nat.le_mul_of_pos_left _ (P.numNodes_pos ℓ)).trans
+      ((P.numNodes_mul_nFloor_le_cap hℓ).trans_eq (canonicalSchedule_cap h))
   rw [canonicalSchedule_idBits_eq h ℓ]
   dsimp only [idBits]
   rw [← canonicalSchedule_nFloor_eq h ℓ]
@@ -342,6 +342,17 @@ and all shared minimap initialization offsets (`chooseOff`, `elemOff`, `schemeOf
   else if ℓ ≤ P.depth then P.numNodes ℓ * P.nodeHashSeedBits ℓ
   else 0
 
+/-- For every level `ℓ ≤ P.depth`, `levelSeedSliceBits P ℓ = P.numNodes ℓ * P.nodeHashSeedBits ℓ`.
+-/
+theorem levelSeedSliceBits_eq (P : TreeSchedule) {ℓ : ℕ} (hℓ : ℓ ≤ P.depth) :
+    levelSeedSliceBits P ℓ = P.numNodes ℓ * P.nodeHashSeedBits ℓ := by
+  dsimp only [levelSeedSliceBits]
+  by_cases h0 : ℓ = 0
+  · subst h0
+    dsimp only [TreeSchedule.nodeHashSeedBits]
+    rw [ite_eq_left rfl, ite_eq_left rfl, P.numNodes_zero, one_mul]
+  · rw [ite_eq_right h0, ite_eq_left hℓ]
+
 /-- Base bit offset of the primary per-level hash-seed region. -/
 @[expose] def seedRegionOffOf (P : TreeSchedule) : ℕ :=
   dfsTabOffOf P + dfsTabBitsOf P
@@ -469,6 +480,18 @@ shared-table, and workspace prefix). -/
 @[expose] def forestBitOffOf (P : TreeSchedule) : ℕ :=
   workRKeysOffOf P + P.numNodes 1 * (2 * descFieldBits P + 1)
 
+/-- For every `TreeSchedule`, the staged minimap header slot
+`[workTmpHdrOffOf P, workTmpHdrOffOf P + leafHdrBits P)` ends strictly before
+`forestBitOffOf P`. -/
+theorem workTmpHdrOffOf_add_leafHdrBits_lt_forestBitOffOf (P : TreeSchedule) :
+    workTmpHdrOffOf P + leafHdrBits P < forestBitOffOf P := by
+  have hrk_pos : 0 < P.numNodes 1 * (2 * descFieldBits P + 1) :=
+    Nat.mul_pos (P.numNodes_pos 1) (Nat.succ_pos _)
+  dsimp only [forestBitOffOf, workRKeysOffOf, workRootOverflowSlotsOffOf,
+    workRootOverflowCntOffOf, workBridgeSeedOffOf, workRootPrefOffOf, workBucketCntOffOf,
+    workSubtreeItemsOffOf, workRadixCntOffOf, workRadixTmpOffOf, workRadixArrOffOf, workPathOffOf]
+  omega
+
 /-! ## Section 3: Leaf-Scale and DFS Subtree Slack Bounds -/
 
 /-- Sum of `levelSeedSliceBits P j` over `0 ≤ j ≤ depth` equals `P.allHashSeedsBits`. -/
@@ -482,12 +505,10 @@ theorem sum_levelSeedSliceBits_eq (P : TreeSchedule) :
     simp only [Finset.mem_Icc]
     omega
   rw [hr, Finset.sum_insert h0]
-  dsimp only [levelSeedSliceBits, TreeSchedule.allHashSeedsBits]
-  rw [ite_eq_left rfl]
+  dsimp only [TreeSchedule.allHashSeedsBits]
+  rw [show levelSeedSliceBits P 0 = P.routerSeedBits 0 from ite_eq_left rfl]
   congr 1
-  refine Finset.sum_congr rfl fun j hj => ?_
-  obtain ⟨h1, hjd⟩ := Finset.mem_Icc.mp hj
-  rw [ite_eq_right (by omega), ite_eq_left hjd]
+  exact Finset.sum_congr rfl fun j hj => levelSeedSliceBits_eq P (Finset.mem_Icc.mp hj).2
 
 /-- When `3 ≤ P.depth`, `sub3RegionBitsOf P` decomposes into level `3..depth` node hash seeds,
 level `3..(depth - 1)` inner metadata, and `N_depth * leafSubBitsOf P`. -/
@@ -505,7 +526,7 @@ theorem sub3_region_decomp (P : TreeSchedule) (h3 : 3 ≤ P.depth) :
           else P.numNodes P.depth * leafSubBitsOf P := by
     intro j hj
     obtain ⟨hj3, hjd⟩ := Finset.mem_Icc.mp hj
-    have hcbb : P.cumBranchBits 3 ≤ P.cumBranchBits j := DfsCoordSpec.cumBranchBits_mono P hj3
+    have hcbb : P.cumBranchBits 3 ≤ P.cumBranchBits j := P.cumBranchBits_mono hj3
     have hdiv : P.numNodes 3 * (P.numNodes j / P.numNodes 3) = P.numNodes j := by
       dsimp only [TreeSchedule.numNodes]
       rw [Nat.mul_comm]

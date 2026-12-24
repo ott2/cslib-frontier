@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.WordRAM.Realization.Structure
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 import CslibFrontier.Computability.WordRAM.Realization.ForRange
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
+import CslibFrontier.Foundations.Data.Finset.CardFilter
 import CslibFrontier.Tactic.Fits
 import CslibFrontier.Tactic.Realize
 import CslibFrontier.Tactic.StrideOmega
@@ -62,6 +63,7 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
 * `realizes_cyclePermItemsGen`, `cyclePermItemsGenProg_framedTriple`: `Realizes .exact` and
   `Memory.FramedTriple` (`cost ≤ 130 * e.len`) for `cyclePermItemsGenProg` under any
   `π : Equiv.Perm (Fin e.len)`.
+* `ItemBufValid.of_frontier`: frontier-monotonicity of `ItemBufValid`.
 
 ## References
 
@@ -220,11 +222,12 @@ private theorem ReadItemTuplePre.field_bounds {w : ℕ} {e : ItemBufEnv} {idx : 
   obtain ⟨_, _, h5⟩ := itemSlot_field_pos hst hbd
   exact ⟨totalBits, hew, by omega, hfbw, h5, hfr, by fits, by fits⟩
 
-private theorem ItemBufValid.of_frontier {w totalBits cap : ℕ} {e : ItemBufEnv}
-    {s t : Memory.State} (hv : ItemBufValid w totalBits cap e s) (hfr : t.frontier = s.frontier) :
-    ItemBufValid w totalBits cap e t := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hv
-  exact ⟨h1, h2, h3, h4, h5, h6, hfr.symm ▸ h7⟩
+/-- Monotonicity of `ItemBufValid` in `s.frontier`. -/
+theorem ItemBufValid.of_frontier {w totalBits cap : ℕ} {e : ItemBufEnv}
+    {s t : Memory.State} (hv : ItemBufValid w totalBits cap e s) (hfr : s.frontier ≤ t.frontier) :
+    ItemBufValid w totalBits cap e t :=
+  ⟨hv.1, hv.2.1, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2.1, hv.2.2.2.2.2.1,
+    hv.2.2.2.2.2.2.trans hfr⟩
 
 private theorem ItemBufValid.fits_three_len {w totalBits cap lo len : ℕ} {e : ItemBufEnv}
     {s : Memory.State} (hv : ItemBufValid w totalBits cap e s) (hlo : lo + len ≤ cap) :
@@ -938,7 +941,7 @@ private theorem cyclePermLoop_iterSafe {w totalBits cap : ℕ} {e : CyclePermEnv
     (fun m hm st t ⟨hfr_t, hwf_t, hk_le, hm1⟩ _ => by
       have hlen : 0 < e.len := by omega
       have hpre : CyclePermStepPre w (e, st) t :=
-        ⟨totalBits, cap, hv.of_frontier hfr_t, hlen, hlolen, hpb1, hpbw, htbd, hk_le, hm1⟩
+        ⟨totalBits, cap, hv.of_frontier hfr_t.symm.le, hlen, hlolen, hpb1, hpbw, htbd, hk_le, hm1⟩
       exact ⟨hpre, cyclePermStep_safe_framed hv hlen hlolen hpb1 htbd hfr_t hwf_t hk_le hm1⟩)
     fun _ _ _ _ => trivial
   exact hiter.1
@@ -967,7 +970,7 @@ theorem realizes_cyclePermItemsGen :
     have hfit3 := (hv.fits_three_len hlolen).1
     obtain ⟨hz_safe, hz_ft⟩ := zeroDoneLoop_framed hv hmem hlolen
     obtain ⟨_, s₁, _, hst₁, _, _, hfr₁, hwf₁, _, _, _⟩ := hz_ft.exists_eq
-    have hv₁ := hv.of_frontier hfr₁
+    have hv₁ := hv.of_frontier hfr₁.symm.le
     first
       | exact hfit3
       | exact hz_safe
@@ -1037,27 +1040,6 @@ private theorem done_insert_iff {e : CyclePermEnv} {mem mem' : ℕ → ℕ} {cur
   · exact ⟨fun _ => Or.inl rfl, fun _ => hdone_cur⟩
   · rw [hdone_ne x hne]
     exact ⟨fun h => Or.inr h, fun h => h.elim (fun h => absurd h hne) id⟩
-
-private theorem card_filter_insert_done {e : CyclePermEnv} {mem mem' : ℕ → ℕ}
-    {cur : Fin e.len}
-    (h0 : readItemDone e.buf mem (e.lo + cur.val) = 0)
-    (h1 : readItemDone e.buf mem' (e.lo + cur.val) = 1)
-    (hne : ∀ j : Fin e.len, j ≠ cur →
-      readItemDone e.buf mem' (e.lo + j.val) = readItemDone e.buf mem (e.lo + j.val)) :
-    doneCard e mem' = doneCard e mem + 1 := by
-  have heq : (Finset.univ.filter fun j : Fin e.len =>
-        readItemDone e.buf mem' (e.lo + j.val) = 1) =
-      insert cur (Finset.univ.filter fun j : Fin e.len =>
-        readItemDone e.buf mem (e.lo + j.val) = 1) := by
-    ext j
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert]
-    exact done_insert_iff h1 hne j
-  have hnot : cur ∉ Finset.univ.filter fun j : Fin e.len =>
-      readItemDone e.buf mem (e.lo + j.val) = 1 := by
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-    omega
-  dsimp only [doneCard]
-  rw [heq, Finset.card_insert_of_notMem hnot]
 
 private theorem cyclePermInv_done_step {e : CyclePermEnv} {orig : Fin e.len → ItemTuple}
     {π : Equiv.Perm (Fin e.len)} {mem mem' : ℕ → ℕ} {cur : Fin e.len}
@@ -1211,7 +1193,8 @@ private theorem mode1_doneCard_step {e : CyclePermEnv} {s s₂ : Memory.State} {
       readItemTuple e.buf s₂.mem idx = readItemTuple e.buf s.mem idx ∧
       readItemDone e.buf s₂.mem idx = readItemDone e.buf s.mem idx) :
     doneCard e s₂.mem = doneCard e s.mem + 1 :=
-  card_filter_insert_done hd_cur hdone_cur (mode1_done_ne hne_cur)
+  Cslib.ForMathlib.Finset.card_filter_insert_of_off Finset.univ (Finset.mem_univ cur)
+    (hd_cur ▸ Nat.zero_ne_one) hdone_cur fun j _ hj => by rw [mode1_done_ne hne_cur j hj]
 
 private theorem mode1_close_inv {e : CyclePermEnv} {orig : Fin e.len → ItemTuple}
     {π : Equiv.Perm (Fin e.len)} {st : CyclePermState} {s s₂ : Memory.State}

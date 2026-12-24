@@ -10,7 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Lattice.Sublattice
 public import CslibFrontier.Foundations.Probability.Gaussian.SmoothingFiltration
+public import Mathlib.Data.Nat.Log
 
+import CslibFrontier.Foundations.Combinatorics.Janson
 import CslibFrontier.Foundations.Probability.Gaussian.MassBounds
 import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
 import Mathlib.Analysis.InnerProductSpace.Adjoint
@@ -69,27 +71,38 @@ intermediate steps and helpers rather than registered results-inventory endpoint
 
 ## Main results
 
-* `ZLattice.discreteTopology_spanDual` and `ZLattice.span_spanDual`: discreteness and span of the
-  in-span dual `spanDual Λ`.
-* `ZLattice.isSmooth_bot`, `ZLattice.isSmooth_span_singleton_iff`,
-  `ZLattice.IsSmooth.of_linearImage`, `ZLattice.IsSmooth.extend`,
-  `ZLattice.IsSmooth.of_spanRank_eq`, `ZLattice.IsSmooth.mono`, `ZLattice.IsSmooth.sup`,
-  `ZLattice.IsSmooth.of_forall_gt`, `ZLattice.IsSmooth.of_basis_gramSchmidt`: steps toward closure
-  properties of `IsSmooth` ([AnthropicLattices2026P02], Lemma 3.2, pp. 22–23).
-* `ZLattice.isGreatest_smoothTerm`, `ZLattice.isSmooth_smoothTerm`,
-  `ZLattice.isSaturated_smoothTerm`, `ZLattice.smoothTerm_mono`,
-  `ZLattice.smoothTerm_eq_of_spanRank_le`, `ZLattice.lt_minimum_quotient_smoothTerm`,
-  `ZLattice.inner_eq_zero_of_mem_smoothTerm`, `ZLattice.linearImage_smoothTerm_le`,
-  `ZLattice.smoothTerm_eq_of_le`, `ZLattice.smoothTerm_le_take`: steps toward the structure of
-  `smoothTerm` ([AnthropicLattices2026P02], Proposition 3.3, pp. 23–24, and Gram–Schmidt tail
-  stripping from the proofs of Lemma 3.7(a), p. 24, and Theorem 4.5(b), p. 28).
-* `ZLattice.isLeast_smoothingMinimum`, `ZLattice.smoothingMinimum_le_iff`,
-  `ZLattice.smoothingMinimum_pos`, `ZLattice.smoothingMinimum_bounds_gramSchmidt`,
-  `ZLattice.prod_smoothingMinimum_le_prod_gramSchmidt`: steps toward smoothing-minimum attainment,
-  Gram–Schmidt bounds, and the quotient Gram–Schmidt potential inequality
-  ([AnthropicLattices2026P02], Definition 3.6 and Lemma 3.7, pp. 24–25).
-* `ZLattice.exists_dyadic_scale_mem`: dyadic scale-cover step from consecutive Gram–Schmidt
-  bounds `‖b*ᵢ‖ ≤ 2 · ‖b*_{i+1}‖` ([AnthropicLattices2026P02], Lemma 3.10, p. 25, and
+* `Cslib.ForMathlib.ZLattice.discreteTopology_spanDual` and
+  `Cslib.ForMathlib.ZLattice.span_spanDual`: discreteness and span of the in-span dual
+  `spanDual Λ`.
+* `Cslib.ForMathlib.ZLattice.isSmooth_bot`, `Cslib.ForMathlib.ZLattice.isSmooth_span_singleton_iff`,
+  `Cslib.ForMathlib.ZLattice.IsSmooth.of_linearImage`, `Cslib.ForMathlib.ZLattice.IsSmooth.extend`,
+  `Cslib.ForMathlib.ZLattice.IsSmooth.of_spanRank_eq`, `Cslib.ForMathlib.ZLattice.IsSmooth.mono`,
+  `Cslib.ForMathlib.ZLattice.IsSmooth.sup`, `Cslib.ForMathlib.ZLattice.IsSmooth.of_forall_gt`,
+  `Cslib.ForMathlib.ZLattice.IsSmooth.of_basis_gramSchmidt`: steps toward closure properties of
+  `IsSmooth` ([AnthropicLattices2026P02], Lemma 3.2, pp. 22–23).
+* `Cslib.ForMathlib.ZLattice.smoothingParameter_halfPow_le_of_gramSchmidt`: explicit full-rank
+  Gram–Schmidt upper bound `η_{2^{-k}}(L) ≤ s` for all `k : ℕ` and `0 ≤ s`, derived from
+  `IsSmooth.of_basis_gramSchmidt` and `smoothingParameter_intLatticeReal_halfPow_le`.
+* `Cslib.ForMathlib.ZLattice.isGreatest_smoothTerm`,
+  `Cslib.ForMathlib.ZLattice.isSmooth_smoothTerm`,
+  `Cslib.ForMathlib.ZLattice.isSaturated_smoothTerm`, `Cslib.ForMathlib.ZLattice.smoothTerm_mono`,
+  `Cslib.ForMathlib.ZLattice.smoothTerm_eq_of_spanRank_le`,
+  `Cslib.ForMathlib.ZLattice.lt_minimum_quotient_smoothTerm`,
+  `Cslib.ForMathlib.ZLattice.inner_eq_zero_of_mem_smoothTerm`,
+  `Cslib.ForMathlib.ZLattice.linearImage_smoothTerm_le`,
+  `Cslib.ForMathlib.ZLattice.smoothTerm_eq_of_le`, `Cslib.ForMathlib.ZLattice.smoothTerm_le_take`:
+  steps toward the structure of `smoothTerm` ([AnthropicLattices2026P02], Proposition 3.3,
+  pp. 23–24, and Gram–Schmidt tail stripping from the proofs of Lemma 3.7(a), p. 24, and
+  Theorem 4.5(b), p. 28).
+* `Cslib.ForMathlib.ZLattice.isLeast_smoothingMinimum`,
+  `Cslib.ForMathlib.ZLattice.smoothingMinimum_le_iff`,
+  `Cslib.ForMathlib.ZLattice.smoothingMinimum_pos`,
+  `Cslib.ForMathlib.ZLattice.smoothingMinimum_bounds_gramSchmidt`,
+  `Cslib.ForMathlib.ZLattice.prod_smoothingMinimum_le_prod_gramSchmidt`: steps toward
+  smoothing-minimum attainment, Gram–Schmidt bounds, and the quotient Gram–Schmidt potential
+  inequality ([AnthropicLattices2026P02], Definition 3.6 and Lemma 3.7, pp. 24–25).
+* `Cslib.ForMathlib.ZLattice.exists_dyadic_scale_mem`: dyadic scale-cover step from consecutive
+  Gram–Schmidt bounds `‖b*ᵢ‖ ≤ 2 · ‖b*_{i+1}‖` ([AnthropicLattices2026P02], Lemma 3.10, p. 25, and
   Corollary 4.6(a), p. 28).
 
 ## References
@@ -105,10 +118,10 @@ intermediate steps and helpers rather than registered results-inventory endpoint
 
 public section
 
-namespace ZLattice
-
-open Module ProbabilityTheory InnerProductSpace Filter
+open Module ProbabilityTheory InnerProductSpace Filter ZLattice
 open scoped RealInnerProductSpace Topology
+
+namespace Cslib.ForMathlib.ZLattice
 
 section SpanDualHelpers
 
@@ -512,6 +525,62 @@ theorem IsSmooth.of_basis_gramSchmidt {ε s : ℝ} (hε : 0 < ε) (hs : 0 < s) {
     exact hΛ₁.extend hε (Submodule.span_mono (Set.range_comp_subset_range _ _))
       (hquot ▸ isSmooth_span_singleton hε (gramSchmidt_ne_zero (Fin.last k) hli)
         (hgs (Fin.last k)))
+
+omit [FiniteDimensional ℝ E] in
+/-- Explicit Gram–Schmidt upper bound on the smoothing parameter of a full-rank lattice `L`: if
+`b : Fin n → E` is an `ℝ`-linearly independent `ℤ`-basis of `L`, `0 ≤ s`, and
+`√(k + Nat.clog 2 (n + 1) + 3) * ‖b*ⱼ‖ ≤ s` for every `j : Fin n`, then
+`η_{2^{-k}}(L) ≤ s` (for every `k : ℕ`, including `k = 0, 1` and `n = 0`). -/
+theorem smoothingParameter_halfPow_le_of_gramSchmidt {n : ℕ} {b : Fin n → E}
+    (hli : LinearIndependent ℝ b) {L : Submodule ℤ E} [DiscreteTopology L] [IsZLattice ℝ L]
+    (hspan : Submodule.span ℤ (Set.range b) = L) (k : ℕ) {s : ℝ} (hs : 0 ≤ s)
+    (hgs : ∀ j : Fin n,
+      Real.sqrt ((k + Nat.clog 2 (n + 1) + 3 : ℕ) : ℝ) * ‖gramSchmidt ℝ b j‖ ≤ s) :
+    smoothingParameter L ((1 / 2 : ℝ) ^ k) ≤ s := by
+  have htop : Submodule.span ℝ (Set.range b) = ⊤ := by
+    rw [← Submodule.span_span_of_tower ℤ ℝ, hspan, IsZLattice.span_top]
+  let bE : Basis (Fin n) ℝ E := Basis.mk hli htop.ge
+  have : FiniteDimensional ℝ E := Module.Finite.of_basis bE
+  have hfin : finrank ℝ E = n := (Module.finrank_eq_card_basis bE).trans (Fintype.card_fin n)
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · have : Subsingleton E := Module.finrank_zero_iff.mp hfin
+    rw [smoothingParameter_eq_zero_of_subsingleton L (by positivity)]
+    exact hs
+  set c := Nat.clog 2 (n + 1)
+  set ε₀ : ℝ := (1 / 2 : ℝ) ^ (k + c + 1)
+  have hε₀ : 0 < ε₀ := by positivity
+  have hs_pos : 0 < s := lt_of_lt_of_le
+    (mul_pos (Real.sqrt_pos.mpr (by positivity))
+      (norm_pos_iff.mpr (gramSchmidt_ne_zero ⟨0, hn⟩ hli)))
+    (hgs ⟨0, hn⟩)
+  have hη1 : smoothingParameter intLatticeReal ε₀ ≤ Real.sqrt ((k + c + 3 : ℕ) : ℝ) :=
+    (smoothingParameter_intLatticeReal_halfPow_le (k + c + 1)).trans_eq
+      (congrArg Real.sqrt (by
+        push_cast
+        ring))
+  have hsm : IsSmooth ε₀ s L := hspan ▸
+    IsSmooth.of_basis_gramSchmidt hε₀ hs_pos hli fun j ↦
+      (mul_le_mul_of_nonneg_right hη1 (norm_nonneg _)).trans (hgs j)
+  let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
+  have hmass := hsm.2 D (spanDual_eq_dualSubmodule L).symm.le
+  have hrk : spanRank D ≤ n := (Submodule.finrank_le _).trans_eq hfin
+  have hpow : (1 + ε₀) ^ spanRank D ≤ (1 + ε₀) ^ n := pow_le_pow_right₀ (by linarith) hrk
+  have hcl : (n : ℝ) ≤ (2 : ℝ) ^ c := by
+    exact_mod_cast (Nat.le_succ n).trans (Nat.le_pow_clog (by decide : 1 < 2) (n + 1))
+  have hx_le : ε₀ * (n : ℝ) ≤ (1 / 2 : ℝ) ^ (k + 1) := calc
+    ε₀ * (n : ℝ) ≤ (1 / 2 : ℝ) ^ (k + c + 1) * (2 : ℝ) ^ c :=
+      mul_le_mul_of_nonneg_left hcl hε₀.le
+    _ = (1 / 2 : ℝ) ^ (k + 1) * ((1 / 2 : ℝ) * 2) ^ c := by
+      rw [show k + c + 1 = (k + 1) + c by omega, pow_add, mul_pow, mul_assoc]
+    _ = (1 / 2 : ℝ) ^ (k + 1) := by norm_num
+  have hx_half : ε₀ * (n : ℝ) ≤ 1 / 2 := hx_le.trans <|
+    (pow_le_pow_of_le_one (by norm_num) (by norm_num) (Nat.le_add_left 1 k)).trans_eq (pow_one _)
+  have hbern := Cslib.one_add_pow_le_one_add_two_mul hε₀.le hx_half
+  have h2x : 2 * (1 / 2 : ℝ) ^ (k + 1) = (1 / 2 : ℝ) ^ k := by
+    rw [pow_succ]
+    ring
+  refine smoothingParameter_le_of_dual_mass_le L hs_pos ?_
+  linarith
 
 end SmoothClosure
 
@@ -1154,4 +1223,4 @@ private example {ε : ℝ} (hε : 0 < ε) :
 
 end Witnesses
 
-end ZLattice
+end Cslib.ForMathlib.ZLattice

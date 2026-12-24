@@ -28,6 +28,9 @@ are its `head?` and `getLast?`. Together these are the reference semantics again
 tree-shaped maps are verified through their entry lists. The operations are `@[expose]`d so
 that `decide` and `rfl` evaluate them on concrete lists from other modules.
 
+Even for unsorted lists with repeated keys, `lookup_eq_some_of_mem_of_forall_eq` suffices
+when all entries at the queried key agree.
+
 The lemmas come in two kinds. Those about the operations say what each does to a sorted list.
 Those about `++` are the shapes used when a tree node's entry list is split as
 `first ++ (k, v) :: rest`. Specifying a search tree by its sorted in-order list and verifying
@@ -123,12 +126,9 @@ A leaf of a B+-tree is a sorted association list, and these scans are its querie
   `idRun_rangeM`: the pure instances are `List.lookup`, `rank`, `pred?`, `succ?` and `range`.
 * `Cslib.SortedAssoc.map_lookupM`, `map_rankM`, `map_predM`, `map_succM`, `map_takeUpToM`,
   `map_rangeM`: a monad morphism commutes with each scan.
-
-## Main result
-
-* `Cslib.SortedAssoc.exists_run_range_flatten`: the blocks split as a prefix, a run and a suffix;
-  the restriction of the concatenation is that of the run, every block of the run contributes,
-  and every block of the run other than the first and last is unchanged.
+* `Cslib.SortedAssoc.exists_run_range_flatten`: restricting a sorted concatenation of non-empty
+  blocks splits them into a prefix, a contributing run whose interior blocks stay whole, and a
+  suffix.
 
 ## References
 
@@ -140,6 +140,8 @@ Ported from `cslib-community/EpsilonEridani` at commit `1966ab476`:
 -/
 
 public section
+
+open Cslib.ForMathlib.List.Pairwise (filter_eq_takeWhile)
 
 section
 
@@ -166,15 +168,21 @@ theorem mem_of_lookup_eq_some (h : List.lookup k l = some b) : (k, b) ∈ l := b
   obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.1 h
   exact List.mem_append_right _ (List.mem_cons_self ..)
 
+/-- Lookup returns a stored value when every entry at the queried key agrees with it.
+Other keys may occur with conflicting values. -/
+theorem _root_.Cslib.ForMathlib.List.lookup_eq_some_of_mem_of_forall_eq
+    (hm : (k, b) ∈ l) (agree : ∀ c, (k, c) ∈ l → c = b) :
+    List.lookup k l = some b := by
+  cases he : List.lookup k l with
+  | none => simpa using List.lookup_eq_none_iff.mp he (k, b) hm
+  | some c => exact congrArg some (agree c (mem_of_lookup_eq_some he))
+
 /-- When keys are distinct, lookup finds exactly the entries present. -/
 theorem lookup_eq_some_iff_mem (h : (l.map Prod.fst).Nodup) :
     List.lookup k l = some b ↔ (k, b) ∈ l := by
   refine ⟨mem_of_lookup_eq_some, fun hm => ?_⟩
-  cases he : List.lookup k l with
-  | none => simpa using List.lookup_eq_none_iff.mp he (k, b) hm
-  | some c =>
-    exact congrArg (fun p : α × β => some p.2)
-      (List.inj_on_of_nodup_map h (mem_of_lookup_eq_some he) hm rfl)
+  apply Cslib.ForMathlib.List.lookup_eq_some_of_mem_of_forall_eq hm
+  exact fun _ hc => congrArg Prod.snd (List.inj_on_of_nodup_map h hc hm rfl)
 
 end Lookup
 
@@ -221,6 +229,7 @@ theorem IsSortedAssoc.nodup_keys (h : l.IsSortedAssoc) : (l.map Prod.fst).Nodup 
 theorem IsSortedAssoc.nodup (h : l.IsSortedAssoc) : l.Nodup :=
   List.Nodup.of_map Prod.fst h.nodup_keys
 
+/-- The empty association list is sorted. -/
 @[simp] theorem isSortedAssoc_nil : ([] : List (α × β)).IsSortedAssoc := List.Pairwise.nil
 
 /-- A sorted association list is an entry whose key is below every later key, then a sorted
@@ -319,10 +328,13 @@ variable [DecidableEq α] {l l₁ l₂ : List (α × β)} {k k' : α} {p : α ×
 @[expose] def erase (k : α) (l : List (α × β)) : List (α × β) :=
   l.filter fun p => p.1 ≠ k
 
+/-- Unfolding of `erase` as a filter dropping entries with key `k`. -/
 theorem erase_def : erase k l = l.filter fun p => p.1 ≠ k := rfl
 
+/-- Erasing any key from the empty association list yields `[]`. -/
 @[simp] theorem erase_nil : erase k ([] : List (α × β)) = [] := rfl
 
+/-- Erasure on a cons drops the head when its key equals `k` and keeps it otherwise. -/
 theorem erase_cons : erase k (p :: l) = if p.1 = k then erase k l else p :: erase k l := by
   by_cases hp : p.1 = k <;> simp [erase, hp]
 
@@ -409,8 +421,11 @@ variable {l l₁ l₂ : List (α × β)} {k k' : α} {v : β} {p q : α × β}
 
 /-! ### Insertion -/
 
+/-- Inserting into the empty association list produces a singleton list. -/
 @[simp] theorem insert_nil : insert k v ([] : List (α × β)) = [(k, v)] := rfl
 
+/-- Unfolding of `insert` on a cons entry: insert before a larger key, replace an equal key, or
+recurse into the tail. -/
 theorem insert_cons :
     insert k v (p :: l) =
       if k < p.1 then (k, v) :: p :: l else if k = p.1 then (k, v) :: l else p :: insert k v l :=
@@ -565,12 +580,16 @@ theorem length_erase (h : l.IsSortedAssoc) :
 
 /-! ### Predecessor and successor -/
 
+/-- Unfolding of `pred?` as the last entry with key strictly below `k`. -/
 theorem pred?_def : pred? k l = (l.filter fun p => p.1 < k).getLast? := rfl
 
+/-- The empty association list has no strict predecessor. -/
 @[simp] theorem pred?_nil : pred? k ([] : List (α × β)) = none := rfl
 
+/-- Unfolding of `succ?` as the first entry with key strictly above `k`. -/
 theorem succ?_def : succ? k l = (l.filter fun p => k < p.1).head? := rfl
 
+/-- The empty association list has no strict successor. -/
 @[simp] theorem succ?_nil : succ? k ([] : List (α × β)) = none := rfl
 
 /-- The predecessor in a singleton: the entry itself when its key is below `k`. -/
@@ -624,8 +643,10 @@ theorem succ?_eq_some_iff (h : l.IsSortedAssoc) :
 
 /-! ### Range and rank -/
 
+/-- Unfolding of `range` as the filter of entries with keys in `[lo, hi]`. -/
 theorem range_def {lo hi : α} : range lo hi l = l.filter fun p => lo ≤ p.1 ∧ p.1 ≤ hi := rfl
 
+/-- Restricting the empty association list to any closed interval yields `[]`. -/
 @[simp] theorem range_nil {lo hi : α} : range lo hi ([] : List (α × β)) = [] := rfl
 
 /-- Range restriction keeps the first entry exactly when its key is in the interval. -/
@@ -639,8 +660,10 @@ theorem range_def {lo hi : α} : range lo hi l = l.filter fun p => lo ≤ p.1 �
     range lo hi l = [] ↔ ∀ p ∈ l, p.1 < lo ∨ hi < p.1 := by
   simp only [range, List.filter_eq_nil_iff, decide_eq_true_eq]; grind
 
+/-- Unfolding of `rank` as the number of entries with key strictly below `k`. -/
 theorem rank_def : rank k l = (l.filter fun p => p.1 < k).length := rfl
 
+/-- Every key has rank `0` in the empty association list. -/
 @[simp] theorem rank_nil : rank k ([] : List (α × β)) = 0 := rfl
 
 /-- The first entry contributes to rank exactly when its key is strictly below the query. -/
@@ -680,8 +703,8 @@ theorem rank_eq_length_takeWhile (h : l.IsSortedAssoc) :
     rank k l = (l.takeWhile fun p => decide (p.1 < k)).length := by
   rw [rank_def]
   congr 1
-  exact (h.pairwise.imp fun hab hb =>
-    decide_eq_true_eq.mpr (hab.trans (decide_eq_true_eq.mp hb))).filter_eq_takeWhile
+  exact filter_eq_takeWhile (h.pairwise.imp fun hab hb =>
+    decide_eq_true_eq.mpr (hab.trans (decide_eq_true_eq.mp hb)))
 
 end Cslib.SortedAssoc
 
@@ -692,6 +715,8 @@ section
 universe u v
 
 namespace Cslib.SortedAssoc
+
+/-! ### Block-level range restriction -/
 
 variable {α : Type u} {β : Type v} [LinearOrder α] {lo hi : α}
 
@@ -790,6 +815,8 @@ section
 universe w
 
 namespace Cslib.SortedAssoc
+
+/-! ### Monadic updates -/
 
 section Polymorphic
 
@@ -903,6 +930,8 @@ section
 universe w
 
 namespace Cslib.SortedAssoc
+
+/-! ### Monadic queries -/
 
 section Polymorphic
 
@@ -1112,8 +1141,8 @@ theorem range_eq_takeWhile (h : l.IsSortedAssoc) (hlo : ∀ p ∈ l, lo ≤ p.1)
   calc
     range lo hi l = l.filter (fun p => decide (p.1 ≤ hi)) :=
       List.filter_congr fun p hp => by simp [hlo p hp]
-    _ = _ := (h.pairwise.imp fun hab hb =>
-      decide_eq_true_eq.mpr (hab.le.trans (decide_eq_true_eq.mp hb))).filter_eq_takeWhile
+    _ = _ := filter_eq_takeWhile (h.pairwise.imp fun hab hb =>
+      decide_eq_true_eq.mpr (hab.le.trans (decide_eq_true_eq.mp hb)))
 
 /-- On a sorted list the pure range scan is `range`. -/
 theorem idRun_rangeM (h : l.IsSortedAssoc) (lo hi : α) :

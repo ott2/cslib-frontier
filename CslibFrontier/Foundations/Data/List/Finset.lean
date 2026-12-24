@@ -41,6 +41,11 @@ without requiring a `DecidableEq` instance or exposing intermediate `List.toFins
   `U`.
 * `Cslib.ForMathlib.Finset.mem_foldr_union_of_mem`: any element of a member set `s ∈ l` belongs to
   `l.foldr (· ∪ ·) ∅`.
+* `Cslib.ForMathlib.Finset.perm_foldr_union_toList`: flattening `Finset.toList` across a
+  pairwise-disjoint list of finite sets permutes `(l.foldr (· ∪ ·) ∅).toList`.
+* `Cslib.ForMathlib.Finset.foldr_stream_eq_of_insert`,
+  `Cslib.ForMathlib.Finset.foldr_stream_univ`: evaluating `List.foldr` over a duplicate-free list
+  or `Finset.univ.toList` against a `Finset`-indexed state invariant that tracks `insert`.
 -/
 
 public section
@@ -137,5 +142,52 @@ theorem mem_foldr_union_of_mem {α : Type*} [DecidableEq α] {s : Finset α} {a 
       rcases List.mem_cons.mp h with rfl | ht
       · exact Finset.mem_union_left _ ha
       · exact Finset.mem_union_right _ (mem_foldr_union_of_mem ha ht)
+
+/-- Flattening `Finset.toList` across a pairwise-disjoint list of finite sets is a permutation of
+`(l.foldr (· ∪ ·) ∅).toList`. -/
+theorem perm_foldr_union_toList {α : Type*} [DecidableEq α] {l : List (Finset α)}
+    (hdisj : l.Pairwise Disjoint) :
+    (l.flatMap Finset.toList).Perm (l.foldr (· ∪ ·) (∅ : Finset α)).toList := by
+  induction l with
+  | nil => simp
+  | cons s l ih =>
+    rw [List.pairwise_cons] at hdisj
+    rw [List.flatMap_cons, List.foldr_cons]
+    refine ((ih hdisj.2).append_left _).trans ?_
+    have hd := disjoint_foldr_union hdisj.1
+    rw [List.perm_ext_iff_of_nodup
+      (List.nodup_append.mpr ⟨Finset.nodup_toList _, Finset.nodup_toList _,
+        fun _ hx1 _ hx2 heq => Finset.disjoint_left.mp hd (Finset.mem_toList.mp hx1)
+          (heq ▸ Finset.mem_toList.mp hx2)⟩)
+      (Finset.nodup_toList _)]
+    simp
+
+/-- Folding a per-element update `step : α → σ → σ` over any duplicate-free list `as : List α`
+starting from `init` reaches `upTo as.toFinset`, provided `upTo ∅ = init` and
+`step a (upTo s) = upTo (insert a s)` whenever `a ∉ s`. -/
+theorem foldr_stream_eq_of_insert {α σ : Type*} [DecidableEq α]
+    (step : α → σ → σ) (upTo : Finset α → σ) {init : σ}
+    (hempty : upTo ∅ = init)
+    (hstep : ∀ {a : α} {s : Finset α}, a ∉ s → step a (upTo s) = upTo (insert a s))
+    {as : List α} (hnd : as.Nodup) :
+    as.foldr step init = upTo as.toFinset := by
+  induction as with
+  | nil =>
+    simp only [List.foldr_nil, List.toFinset_nil, hempty]
+  | cons a as ih =>
+    obtain ⟨ha, hnd⟩ := List.nodup_cons.mp hnd
+    simp only [List.foldr_cons, ih hnd, List.toFinset_cons,
+      hstep (List.mem_toFinset.not.mpr ha)]
+
+/-- Folding `step : α → σ → σ` once over `(Finset.univ : Finset α).toList` starting from `init`
+produces `upTo Finset.univ`, provided `upTo ∅ = init` and `step a (upTo s) = upTo (insert a s)`
+whenever `a ∉ s`. -/
+theorem foldr_stream_univ {α σ : Type*} [Fintype α] [DecidableEq α]
+    (step : α → σ → σ) (upTo : Finset α → σ) {init : σ}
+    (hempty : upTo ∅ = init)
+    (hstep : ∀ {a : α} {s : Finset α}, a ∉ s → step a (upTo s) = upTo (insert a s)) :
+    (Finset.univ : Finset α).toList.foldr step init = upTo Finset.univ := by
+  rw [foldr_stream_eq_of_insert step upTo hempty hstep (Finset.nodup_toList _),
+    Finset.toList_toFinset]
 
 end Cslib.ForMathlib.Finset

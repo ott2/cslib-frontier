@@ -14,31 +14,38 @@ import CslibFrontier.Foundations.Data.List.Lex
 /-!
 # Length of the longest common prefix of two lists
 
-`List.lcpLen u v` is the length of the longest common prefix of `u` and `v`. The string algorithms
-use it as a specification: suffix and LCP arrays
+`Cslib.ForMathlib.List.lcpLen u v` is the length of the longest common prefix of `u` and `v`. The
+string algorithms use it as a specification: suffix and LCP arrays
 (`CslibFrontier.Algorithms.Lean.SuffixArray`) and the Z-function
 (`CslibFrontier.Algorithms.Lean.ZFunction`).
 
 ## Main definitions
 
-* `List.lcpLen`: length of the longest common prefix of two lists.
+* `Cslib.ForMathlib.List.lcpLen`: length of the longest common prefix of two lists.
+* `Cslib.ForMathlib.List.splitCommonPrefix`: split two lists into their longest common prefix and
+  remainders with distinct leading elements.
 
 ## Main results
 
-* `List.le_lcpLen_iff`: `k ≤ lcpLen u v` iff both lists have length at least `k` and agree on
-  their first `k` entries.
-* `List.lcpLen_eq_add_lcpLen_drop`: a known common prefix of length `h` splits off.
-* `List.min_lcpLen_eq_of_take_eq`: lists that agree on their first `m` entries have the same
-  longest common prefix with any list, up to `m`.
-* `List.length_le_lcpLen_append_iff`: `u ++ x` and `v` share `|u|` leading entries iff `u` is a
-  prefix of `v`.
-* `List.lcpLen_le_lcpLen_of_le_of_le_left` and `List.lcpLen_le_lcpLen_of_le_of_le_right`: a list
-  lexicographically between two others shares their longest common prefix.
+* `Cslib.ForMathlib.List.le_lcpLen_iff`: `k ≤ lcpLen u v` iff both lists have length at least `k`
+  and agree on their first `k` entries.
+* `Cslib.ForMathlib.List.splitCommonPrefix_spec`: specification of `splitCommonPrefix`.
+* `Cslib.ForMathlib.List.lcpLen_eq_add_lcpLen_drop`: a known common prefix of length `h` splits
+  off.
+* `Cslib.ForMathlib.List.min_lcpLen_eq_of_take_eq`: lists that agree on their first `m` entries
+  have the same longest common prefix with any list, up to `m`.
+* `Cslib.ForMathlib.List.length_le_lcpLen_append_iff`: `u ++ x` and `v` share `|u|` leading
+  entries iff `u` is a prefix of `v`.
+* `Cslib.ForMathlib.List.lcpLen_le_lcpLen_of_le_of_le_left` and
+  `Cslib.ForMathlib.List.lcpLen_le_lcpLen_of_le_of_le_right`: a list lexicographically between two
+  others shares their longest common prefix.
 -/
 
 public section
 
-namespace List
+open _root_.List
+
+namespace Cslib.ForMathlib.List
 
 variable {α : Type*}
 
@@ -171,6 +178,28 @@ theorem length_le_lcpLen_append_iff {u x v : List α} :
   have := congrArg length h
   rw [length_take] at this; omega
 
+/-- Split `u` and `v` into `(common, rem₁, rem₂)` along their longest common prefix, so that
+`rem₁` and `rem₂` do not start with the same element. -/
+def splitCommonPrefix (u v : List α) : List α × List α × List α :=
+  let k := lcpLen u v
+  (u.take k, u.drop k, v.drop k)
+
+/-- Specification of `splitCommonPrefix`: the common prefix reassembles both inputs and the two
+remainders do not share a leading element. -/
+theorem splitCommonPrefix_spec (u v : List α) :
+    let (common, rem₁, rem₂) := splitCommonPrefix u v
+    common ++ rem₁ = u ∧ common ++ rem₂ = v ∧
+    (∀ a t₁ b t₂, rem₁ = a :: t₁ → rem₂ = b :: t₂ → a ≠ b) := by
+  unfold splitCommonPrefix
+  dsimp only
+  set k := lcpLen u v
+  have htake : u.take k = v.take k := (le_lcpLen_iff.mp le_rfl).2.2
+  refine ⟨take_append_drop k u, htake ▸ take_append_drop k v, fun a t₁ b t₂ h1 h2 hab => ?_⟩
+  subst hab
+  have hdrop := lcpLen_eq_add_lcpLen_drop (u := u) (v := v) (h := k) le_rfl
+  rw [h1, h2, lcpLen_cons_cons_self] at hdrop
+  omega
+
 end lcp
 
 section order
@@ -198,4 +227,4 @@ theorem lcpLen_le_lcpLen_of_le_of_le_right {u v x : List α} (huv : u ≤ v) (hv
 
 end order
 
-end List
+end Cslib.ForMathlib.List

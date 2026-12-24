@@ -69,6 +69,7 @@ public section
 namespace Cslib
 
 open Finset Function
+open Cslib.ForMathlib.Fintype (sum_eq_add_add_sum_erase_erase)
 open scoped BigOperators
 
 namespace PosetMonotonicity
@@ -711,11 +712,13 @@ namespace HypergridMonotonicity
 @[expose] def binSearchPivots (m : ℕ) (x : Fin m) : List (Fin m) :=
   binSearchPivotsAux m x.val 0 (m - 1) (Nat.clog 2 m)
 
-/-- Point `x : Fin m` forms a violated pair with some pivot in `binSearchPivots m x`. -/
+/-- Point `x : Fin m` forms a monotonicity-violating pair with some pivot in
+`binSearchPivots m x` (failing `h x ≤ h p` when `x < p`, or failing `h p ≤ h x` when `p < x`),
+capturing both strict reversals and incomparable values in any preorder `α`. -/
 @[expose] def BinSearchViol {m : ℕ} {α : Type*} [Preorder α] (h : Fin m → α) (x : Fin m) : Prop :=
-  ∃ p ∈ binSearchPivots m x, (x < p ∧ h p < h x) ∨ (p < x ∧ h x < h p)
+  ∃ p ∈ binSearchPivots m x, (x < p ∧ ¬ h x ≤ h p) ∨ (p < x ∧ ¬ h p ≤ h x)
 
-instance instDecidableBinSearchViol {m : ℕ} {α : Type*} [Preorder α] [DecidableLT α]
+instance instDecidableBinSearchViol {m : ℕ} {α : Type*} [Preorder α] [DecidableLE α]
     (h : Fin m → α) (x : Fin m) : Decidable (BinSearchViol h x) := by
   unfold BinSearchViol
   infer_instance
@@ -810,8 +813,9 @@ theorem binSearchPivots_length_and_sep {m : ℕ} (x y : Fin m) (hxy : x < y) :
 
 /-- **1D binary-search distance theorem**
 ([Ergün et al., Section 2.1.2, Theorem 9][ErgunKannanKumarRubinfeldViswanathan2000])
-for all `m : ℕ` and linear `α`. -/
-theorem distMonotoneLine_le_card_binSearchViol {m : ℕ} {α : Type*} [LinearOrder α] [Nonempty α]
+for all `m : ℕ` and any preorder `α` (generalizing the linear-order statement by testing
+`¬ h x ≤ h p` / `¬ h p ≤ h x` so incomparable outputs are caught as violations). -/
+theorem distMonotoneLine_le_card_binSearchViol {m : ℕ} {α : Type*} [Preorder α] [DecidableLE α]
     (h : Fin m → α) :
     PosetMonotonicity.distMonotonePoset h ≤ #{x : Fin m | BinSearchViol h x} := by
   let V : Finset (Fin m) := univ.filter (fun x => BinSearchViol h x)
@@ -826,15 +830,18 @@ theorem distMonotoneLine_le_card_binSearchViol {m : ℕ} {α : Type*} [LinearOrd
       have h1 : h x ≤ h p := by
         rcases eq_or_lt_of_le hxp with rfl | hxlt
         · exact le_rfl
-        · by_contra hgt
-          exact hxV (mem_filter.2 ⟨mem_univ x, p, hpx, Or.inl ⟨hxlt, lt_of_not_ge hgt⟩⟩)
+        · by_contra hnotle
+          exact hxV (mem_filter.2 ⟨mem_univ x, p, hpx, Or.inl ⟨hxlt, hnotle⟩⟩)
       have h2 : h p ≤ h y := by
-        by_contra hgt
-        exact hyV (mem_filter.2 ⟨mem_univ y, p, hpy, Or.inr ⟨hpy_lt, lt_of_not_ge hgt⟩⟩)
+        by_contra hnotle
+        exact hyV (mem_filter.2 ⟨mem_univ y, p, hpy, Or.inr ⟨hpy_lt, hnotle⟩⟩)
       exact h1.trans h2
   have hex : ∃ g : Fin m → α, Monotone g ∧ ∀ z ∈ U, g z = h z := by
     rcases U.eq_empty_or_nonempty with hU | hU
-    · exact ⟨fun _ => Classical.arbitrary α, monotone_const, fun z hz => by simp [hU] at hz⟩
+    · rcases Nat.eq_zero_or_pos m with rfl | hm
+      · exact ⟨h, fun x => x.elim0, fun _ _ => rfl⟩
+      · exact ⟨fun _ => h ⟨0, hm⟩, monotone_const,
+          fun z hz => by simp only [hU, Finset.notMem_empty] at hz⟩
     · let u₀ : Fin m := U.min' hU
       let S : Fin m → Finset (Fin m) := fun z => U.filter (· ≤ z)
       let g : Fin m → α := fun z =>
@@ -862,6 +869,7 @@ theorem distMonotoneLine_le_card_binSearchViol {m : ℕ} {α : Type*} [LinearOrd
           le_antisymm (max'_le _ _ _ fun u hu => (mem_filter.1 hu).2) (le_max' _ _ hzS)
         simp [g, hne, hmax]
   obtain ⟨g, hg_mono, hagree⟩ := hex
+  let _ : DecidableEq α := Classical.decEq α
   refine (PosetMonotonicity.distMonotonePoset_le hg_mono).trans ?_
   rw [hammingDist]
   refine Finset.card_le_card fun z hz => ?_
@@ -1000,27 +1008,25 @@ private theorem hammingDist_sortLine_le_two_mul {m : ℕ} (h : Fin m → Bool) :
 private theorem not_binSearchViol_of_le {m : ℕ} {u v : Fin m → Bool} {x : Fin m}
     (hu : ¬ BinSearchViol u x) (hv : ¬ BinSearchViol v x) :
     ¬ BinSearchViol (fun a => u a && v a) x ∧ ¬ BinSearchViol (fun a => u a || v a) x := by
-  have hle_right : ∀ p ∈ binSearchPivots m x, x < p → u x ≤ u p ∧ v x ≤ v p := by
-    intro p hp hlt
-    exact ⟨le_of_not_gt fun h => hu ⟨p, hp, Or.inl ⟨hlt, h⟩⟩,
-      le_of_not_gt fun h => hv ⟨p, hp, Or.inl ⟨hlt, h⟩⟩⟩
-  have hle_left : ∀ p ∈ binSearchPivots m x, p < x → u p ≤ u x ∧ v p ≤ v x := by
-    intro p hp hlt
-    exact ⟨le_of_not_gt fun h => hu ⟨p, hp, Or.inr ⟨hlt, h⟩⟩,
-      le_of_not_gt fun h => hv ⟨p, hp, Or.inr ⟨hlt, h⟩⟩⟩
+  have hle_right : ∀ p ∈ binSearchPivots m x, x < p → u x ≤ u p ∧ v x ≤ v p := fun p hp hlt =>
+    ⟨by_contra fun h => hu ⟨p, hp, Or.inl ⟨hlt, h⟩⟩,
+      by_contra fun h => hv ⟨p, hp, Or.inl ⟨hlt, h⟩⟩⟩
+  have hle_left : ∀ p ∈ binSearchPivots m x, p < x → u p ≤ u x ∧ v p ≤ v x := fun p hp hlt =>
+    ⟨by_contra fun h => hu ⟨p, hp, Or.inr ⟨hlt, h⟩⟩,
+      by_contra fun h => hv ⟨p, hp, Or.inr ⟨hlt, h⟩⟩⟩
   have hbool : ∀ a b c d : Bool, a ≤ c → b ≤ d → (a && b) ≤ (c && d) ∧ (a || b) ≤ (c || d) := by
     decide
   constructor
   · rintro ⟨p, hp, ⟨hlt, hval⟩ | ⟨hlt, hval⟩⟩
     · obtain ⟨h1, h2⟩ := hle_right p hp hlt
-      exact not_lt_of_ge (hbool _ _ _ _ h1 h2).1 hval
+      exact hval (hbool _ _ _ _ h1 h2).1
     · obtain ⟨h1, h2⟩ := hle_left p hp hlt
-      exact not_lt_of_ge (hbool _ _ _ _ h1 h2).1 hval
+      exact hval (hbool _ _ _ _ h1 h2).1
   · rintro ⟨p, hp, ⟨hlt, hval⟩ | ⟨hlt, hval⟩⟩
     · obtain ⟨h1, h2⟩ := hle_right p hp hlt
-      exact not_lt_of_ge (hbool _ _ _ _ h1 h2).2 hval
+      exact hval (hbool _ _ _ _ h1 h2).2
     · obtain ⟨h1, h2⟩ := hle_left p hp hlt
-      exact not_lt_of_ge (hbool _ _ _ _ h1 h2).2 hval
+      exact hval (hbool _ _ _ _ h1 h2).2
 
 open scoped Classical in
 /-- Pointwise submodularity of `BinSearchViol` under 2-column `(u && v, u || v)` swap. -/
@@ -1031,28 +1037,28 @@ private theorem binSearchViol_and_or_le {m : ℕ} (u v : Fin m → Bool) (x : Fi
   have hboth : BinSearchViol (fun a => u a && v a) x → BinSearchViol (fun a => u a || v a) x →
       BinSearchViol u x ∧ BinSearchViol v x := by
     rintro ⟨p, hp, hvp'⟩ ⟨q, hq, hvq'⟩
-    simp only [Bool.lt_iff, Bool.and_eq_false_iff, Bool.and_eq_true,
+    simp only [not_le, Bool.lt_iff, Bool.and_eq_false_iff, Bool.and_eq_true,
       Bool.or_eq_false_iff, Bool.or_eq_true] at hvp' hvq'
     cases hux : u x <;> cases hvx : v x
     · rcases hvp' with ⟨_, _, h, _⟩ | ⟨hlt, _, hup, hvp⟩
       · simp [hux] at h
-      · exact ⟨⟨p, hp, Or.inr ⟨hlt, Bool.lt_iff.2 ⟨hux, hup⟩⟩⟩,
-          ⟨p, hp, Or.inr ⟨hlt, Bool.lt_iff.2 ⟨hvx, hvp⟩⟩⟩⟩
+      · exact ⟨⟨p, hp, Or.inr ⟨hlt, not_le.2 (Bool.lt_iff.2 ⟨hux, hup⟩)⟩⟩,
+          ⟨p, hp, Or.inr ⟨hlt, not_le.2 (Bool.lt_iff.2 ⟨hvx, hvp⟩)⟩⟩⟩
     · rcases hvp' with ⟨_, _, h, _⟩ | ⟨hltp, _, hup, hvp⟩
       · simp [hux] at h
       · rcases hvq' with ⟨hltq, ⟨huq, hvq⟩, _⟩ | ⟨_, ⟨_, h⟩, _⟩
-        · exact ⟨⟨p, hp, Or.inr ⟨hltp, Bool.lt_iff.2 ⟨hux, hup⟩⟩⟩,
-            ⟨q, hq, Or.inl ⟨hltq, Bool.lt_iff.2 ⟨hvq, hvx⟩⟩⟩⟩
+        · exact ⟨⟨p, hp, Or.inr ⟨hltp, not_le.2 (Bool.lt_iff.2 ⟨hux, hup⟩)⟩⟩,
+            ⟨q, hq, Or.inl ⟨hltq, not_le.2 (Bool.lt_iff.2 ⟨hvq, hvx⟩)⟩⟩⟩
         · simp [hvx] at h
     · rcases hvp' with ⟨_, _, _, h⟩ | ⟨hltp, _, hup, hvp⟩
       · simp [hvx] at h
       · rcases hvq' with ⟨hltq, ⟨huq, hvq⟩, _⟩ | ⟨_, ⟨h, _⟩, _⟩
-        · exact ⟨⟨q, hq, Or.inl ⟨hltq, Bool.lt_iff.2 ⟨huq, hux⟩⟩⟩,
-            ⟨p, hp, Or.inr ⟨hltp, Bool.lt_iff.2 ⟨hvx, hvp⟩⟩⟩⟩
+        · exact ⟨⟨q, hq, Or.inl ⟨hltq, not_le.2 (Bool.lt_iff.2 ⟨huq, hux⟩)⟩⟩,
+            ⟨p, hp, Or.inr ⟨hltp, not_le.2 (Bool.lt_iff.2 ⟨hvx, hvp⟩)⟩⟩⟩
         · simp [hux] at h
     · rcases hvq' with ⟨hlt, ⟨huq, hvq⟩, _⟩ | ⟨_, ⟨h, _⟩, _⟩
-      · exact ⟨⟨q, hq, Or.inl ⟨hlt, Bool.lt_iff.2 ⟨huq, hux⟩⟩⟩,
-          ⟨q, hq, Or.inl ⟨hlt, Bool.lt_iff.2 ⟨hvq, hvx⟩⟩⟩⟩
+      · exact ⟨⟨q, hq, Or.inl ⟨hlt, not_le.2 (Bool.lt_iff.2 ⟨huq, hux⟩)⟩⟩,
+          ⟨q, hq, Or.inl ⟨hlt, not_le.2 (Bool.lt_iff.2 ⟨hvq, hvx⟩)⟩⟩⟩
       · simp [hux] at h
   by_cases ha : BinSearchViol (fun a => u a && v a) x <;>
     by_cases hb : BinSearchViol (fun a => u a || v a) x <;>
@@ -1104,7 +1110,7 @@ private theorem sortGridLine_swapGrid {ι : Type*} [DecidableEq ι] {m : ℕ}
   have hcount : #(univ.filter (fun c : Fin m => swapGrid i a b f (update x i c) = false)) =
       #(univ.filter (fun c : Fin m => f (update x i c) = false)) := by
     simp only [Finset.card_filter]
-    rw [Fintype.sum_eq_add_add_sum_erase_erase hab, Fintype.sum_eq_add_add_sum_erase_erase hab]
+    rw [sum_eq_add_add_sum_erase_erase hab, sum_eq_add_add_sum_erase_erase hab]
     congr 1
     · simp only [swapGrid, update_self, update_idem, ↓reduceIte, hab.symm]
       cases f (update x i a) <;> cases f (update x i b) <;> rfl
@@ -1161,7 +1167,7 @@ private theorem gridBinSearchViolCount_swapGrid_le {ι : Type*} [Fintype ι] [De
     simp only [hjval]
   rw [hsum (swapGrid i a b f), hsum f]
   refine Finset.sum_le_sum fun x' _ => ?_
-  rw [Fintype.sum_eq_add_add_sum_erase_erase hab, Fintype.sum_eq_add_add_sum_erase_erase hab]
+  rw [sum_eq_add_add_sum_erase_erase hab, sum_eq_add_add_sum_erase_erase hab]
   refine Nat.add_le_add ?_ (Finset.sum_le_sum fun c hc => le_of_eq ?_)
   · have hfa : (fun t => swapGrid i a b f (update (e.symm (a, x')) j t)) =
         fun t => f (update (e.symm (a, x')) j t) && f (update (e.symm (b, x')) j t) := by
@@ -1207,8 +1213,8 @@ private theorem gridPotential_swapGrid_lt {ι : Type*} [Fintype ι] [DecidableEq
       (∑ c : Fin m, if swapGrid i a b f (e.symm (c, x')) = false then c.val else 0) ≤
         ∑ c : Fin m, if f (e.symm (c, x')) = false then c.val else 0 := by
     intro x'
-    rw [Fintype.sum_eq_add_add_sum_erase_erase hab.ne,
-      Fintype.sum_eq_add_add_sum_erase_erase hab.ne]
+    rw [sum_eq_add_add_sum_erase_erase hab.ne,
+      sum_eq_add_add_sum_erase_erase hab.ne]
     refine Nat.add_le_add ?_ (le_of_eq (Finset.sum_congr rfl fun c hc => ?_))
     · simp only [swapGrid, e, Equiv.funSplitAt_symm_apply, ↓reduceDIte, ↓reduceIte, hab.ne',
         update_funSplitAt_symm_self]
@@ -1221,7 +1227,7 @@ private theorem gridPotential_swapGrid_lt {ι : Type*} [Fintype ι] [DecidableEq
       simp [swapGrid, e, hca, hcb]
   let x₀' : {k : ι // k ≠ i} → Fin m := (e x₀).2
   refine Finset.sum_lt_sum (fun x' _ => hle x') ⟨x₀', mem_univ _, ?_⟩
-  rw [Fintype.sum_eq_add_add_sum_erase_erase hab.ne, Fintype.sum_eq_add_add_sum_erase_erase hab.ne]
+  rw [sum_eq_add_add_sum_erase_erase hab.ne, sum_eq_add_add_sum_erase_erase hab.ne]
   have htail : ∑ c ∈ (univ.erase a).erase b,
       (if swapGrid i a b f (e.symm (c, x₀')) = false then c.val else 0) =
       ∑ c ∈ (univ.erase a).erase b, (if f (e.symm (c, x₀')) = false then c.val else 0) := by
@@ -1431,11 +1437,11 @@ private theorem sum_gridBinSearchViolCount_le_card_fail {ι : Type*} [Fintype ι
     change ¬ ((hypergridMonoTest ι m).Accepts (i, x, ⟨idx, hidx_clog⟩)
       (fun t => f ((hypergridMonoTest ι m).query (i, x, ⟨idx, hidx_clog⟩) t)))
     simp only [hypergridMonoTest, List.getElem?_eq_getElem hidx_lt]
-    rcases hq_viol with ⟨hlt, hf_lt⟩ | ⟨hlt, hf_lt⟩
+    rcases hq_viol with ⟨hlt, hnotle⟩ | ⟨hlt, hnotle⟩
     · simp only [min_eq_left hlt.le, max_eq_right hlt.le]
-      exact not_le_of_gt hf_lt
+      exact hnotle
     · simp only [min_eq_right hlt.le, max_eq_left hlt.le]
-      exact not_le_of_gt hf_lt
+      exact hnotle
   choose! stepOf hstepOf using hex_step
   refine Finset.card_le_card_of_injOn (fun p => (p.1, p.2, stepOf p)) ?_ ?_
   · intro p hp

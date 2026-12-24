@@ -327,6 +327,51 @@ class CheckHygieneTests(unittest.TestCase):
         )
         self.assertEqual(check_hygiene.check_file(test_file, root=self.root), [])
 
+    def test_unsafe_and_implemented_by_forbidden_in_library_but_allowed_in_tests(self) -> None:
+        lib = self.write(
+            "CslibFrontier/HasUnsafe.lean",
+            "module\n"
+            "-- upstream: candidate\n"
+            "unsafe def rawCast (x : Nat) : Nat := x\n"
+            "@[inline]\n"
+            "public unsafe inductive RawBox where\n"
+            "open Nat in unsafe def rawCast2 (x : Nat) : Nat := x\n"
+            "@[implemented_by rawCast]\n"
+            "def spec1 (x : Nat) : Nat := x\n"
+            "@[\n"
+            "  inline,\n"
+            "  implemented_by rawCast\n"
+            "]\n"
+            "def spec2 (x : Nat) : Nat := x\n"
+            "attribute [implemented_by rawCast] spec1\n"
+            "-- unsafe def inComment : Nat := 0\n"
+            "/-- Mentioning `unsafe` and `@[implemented_by]` in docs is fine. -/\n"
+            "@[aesop unsafe 90% apply (rule_sets := [PolyTime])]\n"
+            "theorem aesopRule : True := trivial\n"
+            "attribute [aesop unsafe 75% apply] aesopRule\n"
+            'macro "mk" : command => `(\n'
+            "  unsafe def quoted : Nat := 0)\n",
+        )
+        self.assertEqual(
+            check_hygiene.check_file(lib, root=self.root),
+            [
+                "CslibFrontier/HasUnsafe.lean:3: forbidden `unsafe` declaration",
+                "CslibFrontier/HasUnsafe.lean:5: forbidden `unsafe` declaration",
+                "CslibFrontier/HasUnsafe.lean:6: forbidden `unsafe` declaration",
+                "CslibFrontier/HasUnsafe.lean:7: forbidden `implemented_by` attribute",
+                "CslibFrontier/HasUnsafe.lean:9: forbidden `implemented_by` attribute",
+                "CslibFrontier/HasUnsafe.lean:14: forbidden `implemented_by` attribute",
+            ],
+        )
+        test_file = self.write(
+            "CslibFrontierTests/UnsafeFixture.lean",
+            "module\n"
+            "unsafe def testImpl (x : Nat) : Nat := x\n"
+            "@[implemented_by testImpl]\n"
+            "def testSpec (x : Nat) : Nat := x\n",
+        )
+        self.assertEqual(check_hygiene.check_file(test_file, root=self.root), [])
+
     def test_added_only_max_lines_checks_new_files_and_skips_existing_or_renamed(self) -> None:
         def git(*args: str) -> str:
             return subprocess.check_output(["git", *args], cwd=self.root, text=True)
@@ -1134,7 +1179,6 @@ class CheckHygieneCLITests(unittest.TestCase):
             ("guide/CslibFrontierGuide.lean", "import Mathlib.Tactic\n", 1, "Mathlib.Tactic"),
             ("scripts/Tool.lean", "import Mathlib\n", 1, "Mathlib"),
             ("tools/viz/Tool.lean", "import Mathlib.Tactic\n", 1, "Mathlib.Tactic"),
-            ("CslibFrontier.lean", "import Mathlib\n", 1, "Mathlib"),
         )
         for rel, content, _, _ in bad_cases:
             p = repo / rel
@@ -1446,6 +1490,53 @@ class AgentsSizeTests(unittest.TestCase):
             self.assertIn("CslibFrontier/Crypto/AGENTS.md", errs[0])
             self.assertIn("exceeds", errs[0])
         self.assertEqual(check_hygiene.check_subtree_agents_sizes(), [])
+
+    def test_sharded_bib_validation_and_loaders(self) -> None:
+        import bib_loader
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "references.bib").write_text("@book{Base2020,\n  title = {B}\n}\n")
+            (root / "bib").mkdir()
+            (root / "bib" / "crypto.bib").write_text(
+                "@article{Alpha2024,\n  title = {A}\n}\n\n@article{Zeta2025,\n  title = {Z}\n}\n"
+            )
+            self.assertEqual(bib_loader.check_bibliography_files(root), [])
+            self.assertEqual(bib_loader.load_bibliography_keys(root), frozenset({"Base2020", "Alpha2024", "Zeta2025"}))
+            links = bib_loader.load_bibliography_links(root, "https://example.invalid/")
+            self.assertEqual(links["Zeta2025"], "https://example.invalid/bib/crypto.bib#L5")
+            keys, blocks = bib_loader.load_bibliography_blocks(root)
+            self.assertIn("Alpha2024", keys)
+            self.assertIn("title = {A}", blocks["Alpha2024"])
+            (root / "bib" / "dup.bib").write_text("@book{base2020,\n  title = {D}\n}\n")
+            self.assertTrue(any("conflicts with `Base2020`" in e for e in bib_loader.check_bibliography_files(root)))
+            (root / "bib" / "dup.bib").unlink()
+            (root / "bib" / "unsorted.bib").write_text("@book{Z2020,\n}\n@book{A2020,\n}\n")
+            self.assertTrue(any("comes after" in e for e in bib_loader.check_bibliography_files(root)))
+            (root / "bib" / "unsorted.bib").unlink()
+            (root / "bib" / "sub").mkdir()
+            (root / "bib" / "sub" / "nested.bib").write_text("@book{N2020,\n}\n")
+            self.assertTrue(any("nested bibliography shards" in e for e in bib_loader.check_bibliography_files(root)))
+            (root / "bib" / "sub" / "nested.bib").unlink()
+            (root / "bib" / "link.bib").symlink_to(root / "references.bib")
+            self.assertTrue(any("must not be a symlink" in e for e in bib_loader.check_bibliography_files(root)))
+            (root / "bib" / "link.bib").unlink()
+            # Hidden dotfiles under bib/ are rejected and never loaded (matching select_checks.is_bib_path).
+            for dot in (".hidden.bib", "..bib"):
+                dot_path = root / "bib" / dot
+                dot_path.write_text("@book{Hidden2026,\n  title = {H}\n}\n")
+                self.assertNotIn("Hidden2026", bib_loader.load_bibliography_keys(root))
+                self.assertTrue(any("hidden bibliography shard" in e for e in bib_loader.check_bibliography_files(root)))
+                dot_path.unlink()
+            # Missing bibliography fails closed (no silent pass on empty repo).
+            with tempfile.TemporaryDirectory() as empty_tmp:
+                empty_root = pathlib.Path(empty_tmp)
+                errs = bib_loader.check_bibliography_files(empty_root)
+                self.assertTrue(any("bibliography file not found" in e for e in errs), errs)
+            # Malformed key containing `}` still preserves fields via `m.end()` scan start.
+            parsed = bib_loader.iter_raw_entries_text("@misc{Bad}Key,\n  title = {T}\n}\n")
+            self.assertEqual(len(parsed), 1)
+            self.assertEqual(bib_loader.parse_bib_fields(parsed[0].body), {"title": "T"})
 
 
 if __name__ == "__main__":

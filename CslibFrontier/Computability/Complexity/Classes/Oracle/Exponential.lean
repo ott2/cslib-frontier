@@ -10,18 +10,11 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.Exponential.Basic
 public import CslibFrontier.Computability.Probabilistic.Internal.Oracle.Exponential
-import CslibFrontier.Computability.Complexity.Classes.NP.Nondeterministic
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
-import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Substitution
 import CslibFrontier.Computability.Complexity.Classes.Padding
-import CslibFrontier.Computability.Complexity.Reduction
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NormalForm
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.RunsWords
+import CslibFrontier.Computability.Probabilistic.Oracle.Time
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -110,16 +103,17 @@ open Probability Turing.MultiTapeTM
 variable {α β γ : Type}
 
 /-- `f` is computable in exponential time relative to the oracle language `A`: a deterministic
-word-query program computes `f` against `A`, and one finite machine under one clock
+bit-string-output word-query program outputs `output (f a)` against `A` (with no counterfactual
+range requirement against other oracles), and one finite machine under one clock
 `c * 2 ^ (d * n)` realizes the program against every stateful oracle, charging request
 construction and reply access. This is `Cslib.Complexity.ComputableInPolyTimeWithOracle` with the
 clock `2 ^ O(n)`. -/
 def ComputableInExpTimeWithOracle (A : Set (List Bool)) (f : α → β) (input : α ↪ List Bool)
     (output : β ↪ List Bool) : Prop :=
-  ∃ program : α → WordQueryComp Unit β,
-    IsOracleExpTimeOn input output
+  ∃ program : α → WordQueryComp Unit (List Bool),
+    IsOracleExpTimeOn input encBits
         (fun a => OracleComp.interpret ProbOracleComp.query (program a)) ∧
-      ∀ a, OracleComp.interpret (m := Id) (languageOracle A) (program a) = f a
+      ∀ a, OracleComp.interpret (m := Id) (languageOracle A) (program a) = output (f a)
 
 /-- **Polynomial time relative to `A` is exponential time relative to `A`.** -/
 theorem ComputableInPolyTimeWithOracle.computableInExpTimeWithOracle {A : Set (List Bool)}
@@ -288,14 +282,15 @@ open Probability _root_.Turing _root_.Turing.MultiTapeTM
 variable {α β : Type}
 
 /-- `f` is computable in `2 ^ poly(n)` time relative to the oracle language `A`: a deterministic
-word-query program computes `f` against `A`, realized by one finite-control machine under one clock
+bit-string-output word-query program outputs `output (f a)` against `A` (with no counterfactual
+range requirement against other oracles), realized by one finite-control machine under one clock
 `c * 2 ^ (d * n ^ e)`. -/
 def ComputableInPolyExpTimeWithOracle (A : Set (List Bool)) (f : α → β)
     (input : α ↪ List Bool) (output : β ↪ List Bool) : Prop :=
-  ∃ program : α → WordQueryComp Unit β,
-    IsOraclePolyExpTimeOn input output
+  ∃ program : α → WordQueryComp Unit (List Bool),
+    IsOraclePolyExpTimeOn input encBits
         (fun a => OracleComp.interpret ProbOracleComp.query (program a)) ∧
-      ∀ a, OracleComp.interpret (m := Id) (languageOracle A) (program a) = f a
+      ∀ a, OracleComp.interpret (m := Id) (languageOracle A) (program a) = output (f a)
 
 /-- `2 ^ O(n)` oracle time lies inside `2 ^ poly(n)` oracle time. -/
 theorem ComputableInExpTimeWithOracle.computableInPolyExpTimeWithOracle {A : Set (List Bool)}
@@ -321,21 +316,18 @@ theorem EXP_subset_EXPWithOracle (A : Set (List Bool)) (enc : α ↪ List Bool) 
     EXP enc ⊆ EXPWithOracle A enc := by
   intro L hL
   obtain ⟨e, he⟩ := mem_EXP_iff.mp hL
-  have hO := computableInO_indicator_of_mem_DTIME he
-  obtain ⟨C, ⟨km, State, hfin, tm, htm⟩, -⟩ := Internal.NormalForm.inO hO
-  let ptm : MultiTapePTM km Bool State Unit := MultiTapePTM.ofDeterministic tm
-  refine ⟨indicator L, ⟨fun a => pure (indicator L a),
-    ⟨inferInstance, km, State, hfin, ptm, 2 * C, 1, e, fun a _ oracle s => ?_⟩,
+  obtain ⟨C, hcomp, -⟩ := computableInO_indicator_of_mem_DTIME he
+  obtain ⟨hops, km, State, hfin, ptm, hptm⟩ :=
+    (hcomp.computesOracleInTimeOn (Operation := Unit)).mono fun a =>
+      show C * (2 ^ (enc a).length ^ e + 1) ≤ (2 * C) * 2 ^ (1 * (enc a).length ^ e) by
+        have h1 : 1 ≤ 2 ^ (enc a).length ^ e := Nat.one_le_two_pow
+        rw [one_mul]
+        nlinarith
+  exact ⟨indicator L, ⟨fun a => pure (encBool (indicator L a)),
+    ⟨hops, km, State, hfin, ptm, 2 * C, 1, e, fun a _ oracle s => by
+      simpa only [coe_encBits, id_eq, id_map, OracleComp.interpret_pure, map_pure] using
+        (hptm a _ oracle s).1⟩,
     fun _ => rfl⟩, fun a => by simp [indicator]⟩
-  have htidy : ptm.ComputesTidily (enc a) (C * (2 ^ (enc a).length ^ e + 1))
-      (pure (encBool (indicator L a))) :=
-    MultiTapePTM.ComputesTidily.of_deterministic (htm a)
-  have hle : C * (2 ^ (enc a).length ^ e + 1) ≤ (2 * C) * 2 ^ (1 * (enc a).length ^ e) := by
-    have h1 : 1 ≤ 2 ^ (enc a).length ^ e := Nat.one_le_two_pow
-    rw [one_mul]
-    nlinarith
-  simpa only [OracleComp.interpret_pure, map_pure] using
-    ((htidy.mono hle).runOracle oracle s).symm
 
 /-- `V` verifies `L` with exponential-length certificates of length `2 ^ (p.eval |enc a|)`. -/
 def IsExpVerifier (enc : α ↪ List Bool) (p : Polynomial ℕ) (V : α × List Bool → Bool)

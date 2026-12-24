@@ -10,6 +10,7 @@ import CslibFrontier.Foundations.Data.Code.LowDegreeExtension
 import CslibFrontier.Foundations.Data.Rat.Approximation
 import CslibFrontier.Foundations.GroupTheory.Perm.Fin
 import CslibFrontier.Foundations.GroupTheory.Perm.FiveCycle
+import CslibFrontier.Foundations.GroupTheory.Perm.Involution
 import CslibFrontier.Foundations.GroupTheory.Perm.Last
 import CslibFrontier.Foundations.LinearAlgebra.Interpolation
 import CslibFrontier.Foundations.LinearAlgebra.KernelVector
@@ -146,7 +147,7 @@ end LowDegreeExtension
 
 section Perm
 
-open Equiv Equiv.Perm
+open Equiv Equiv.Perm Cslib.ForMathlib.Equiv.Perm
 open scoped commutatorElement
 
 private theorem isFiveCycle_finRotate : IsFiveCycle (finRotate 5) := by
@@ -177,6 +178,16 @@ example : #{σ : Perm (Fin 3) | ∀ u ∈ ({0, 2} : Finset (Fin 3)), σ u ≤ σ
   rw [show #({0, 2} : Finset (Fin 3)) = 2 by decide, Fintype.card_fin,
     show (3 : ℕ).factorial = 6 by rfl] at h
   convert Nat.eq_of_mul_eq_mul_left (by norm_num : 0 < 2) (h.trans (by norm_num : 6 = 2 * 3))
+
+/-- Three fixed-point-free involutions of four letters, `(2 · 2 − 1)!! = 3`. -/
+example : ({g | g.cycleType = Multiset.replicate 2 2} : Finset (Perm (Fin 4))).card = 3 := by
+  rw [card_cycleType_replicate_two (k := 2) (by simp)]
+  rfl
+
+/-- Rejewski: the product of the fixed-point-free involutions `(0 1)(2 3)` and `(0 2)(1 3)` of
+four letters has its two cycles of length two as a pair. -/
+example : Even ((swap (0 : Fin 4) 1 * swap 2 3 * (swap 0 2 * swap 1 3)).cycleType.count 2) :=
+  even_count_cycleType (by decide) (by decide) (by decide) (by decide) 2
 
 end Perm
 
@@ -235,7 +246,7 @@ example : blockMat.rank ≤ 2 := by
       Submodule.span (ZMod 2) (Set.range fun i => (summand i).toLin') := by
     rw [blockMat_eq, map_add]
     exact Submodule.add_mem _ (Submodule.subset_span ⟨0, rfl⟩) (Submodule.subset_span ⟨1, rfl⟩)
-  have h := LinearMap.rank_le_sum_of_mem_span _ _ (fun _ => 1) hmem fun i => by
+  have h := Cslib.ForMathlib.LinearMap.rank_le_sum_of_mem_span _ _ (fun _ => 1) hmem fun i => by
     rw [← Matrix.natCast_rank_eq_rank_toLin', Nat.cast_le]
     fin_cases i
     · exact rank_vecMulVec_le (R := ZMod 2) ![1, 1, 0] ![1, 1, 0]

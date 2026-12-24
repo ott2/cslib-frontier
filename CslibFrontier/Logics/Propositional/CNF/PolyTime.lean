@@ -16,10 +16,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Primitives
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 
 /-!
 # Polynomial-time CNF construction
@@ -85,9 +83,9 @@ variable {V W : Type} {encV : V ↪ List Bool} {encW : W ↪ List Bool}
 /-- Negating a literal changes only its polarity. -/
 @[fun_prop]
 theorem Literal.computableInPolyTime_negate (enc : V ↪ List Bool) :
-    ComputableInPolyTime Std.Sat.Literal.negate
+    ComputableInPolyTime Std.Internal.Sat.Literal.negate
       (encProd enc encBool) (encProd enc encBool) := by
-  fun_prop [Std.Sat.Literal.negate]
+  fun_prop [Std.Internal.Sat.Literal.negate]
 
 /-- Change each literal of a clause into its opposite sign. -/
 @[fun_prop]
@@ -178,18 +176,10 @@ polynomial-time. -/
 theorem CNF.computableInPolyTime_distinctVars [DecidableEq V] (enc : V ↪ List Bool) :
     ComputableInPolyTime (CNF.distinctVars (V := V))
       (encCNFOver enc) (encList enc) := by
-  have hvars := CNF.computableInPolyTime_vars enc
-  have hzip := (zipIdx enc).comp hvars
-  have hrep : ComputableInPolyTime
+  have _ : ComputableInPolyTime
       (fun φ : CNF V => List.replicate φ.vars.length true) (encCNFOver enc) encBits :=
-    (of_eq (f := fun n => List.replicate n true) (encIn := encUnary)
-      (encOut := encBits) fun _ => rfl).comp ((length_list enc).comp hvars)
-  have hindex := snd (encCNFOver enc) (encProd enc encUnary)
-  have hfirst := idxOfWithInput (hvars.comp (fst _ _)) hindex.fst'
-  have htest := bool_and'
-    (bitsGetDWithInput (hrep.comp (fst _ _)) hindex.snd' false)
-    (decide_eq' hfirst hindex.snd')
-  exact (map (fst enc encUnary)).comp (filterWithInput hzip htest)
+    (of_eq (encIn := encUnary) (encOut := encBits) fun _ => rfl).comp (by fun_prop)
+  fun_prop [CNF.distinctVars, Cslib.Complexity.selectDistinct]
 
 /-- The number of distinct variables of a formula, in unary, is polynomial-time. -/
 @[fun_prop]
@@ -251,12 +241,8 @@ theorem CNF.computableInPolyTime_eval_bitsAssignment [DecidableEq V] (enc : V �
       (fun p : (CNF V × List V) × ℕ => p.1.1.eval (bitsAssignment p.1.2 p.2))
       (encProd (encProd (encCNFOver enc) (encList enc)) encNat)
       encBool := by
-  have e : (fun p : (CNF V × List V) × ℕ => p.1.1.eval (bitsAssignment p.1.2 p.2)) =
-      fun p => p.1.1.eval fun v => p.2.bits.getD (p.1.2.idxOf v) false := by
-    funext p
-    congr 1 with v : 1
-    exact bitsAssignment_eq_getD ..
-  rw [e]
+  rw [show (fun p : (CNF V × List V) × ℕ => p.1.1.eval (bitsAssignment p.1.2 p.2)) = _ from
+    funext fun p => congrArg (CNF.eval · p.1.1) (funext (bitsAssignment_eq_getD _ _))]
   fun_prop
 
 /-- Counting the clauses falsified by the assignment setting the listed variables to `true` is
@@ -294,7 +280,6 @@ Its output indices use unary encoding and are bounded by the input's number of o
 theorem CNF.isPolyTime_compact [DecidableEq V] (enc : V ↪ List Bool) :
     ComputableInPolyTime (CNF.compact (V := V))
       (encCNFOver enc) (encCNFOver encUnary) := by
-  unfold CNF.compact CNF.relabel Clause.relabel Prod.map
-  fun_prop
+  fun_prop [CNF.compact, CNF.relabel, Clause.relabel, Prod.map]
 
 end Cslib.Logic.PL

@@ -16,7 +16,8 @@ import build_operator_manual
 from build_operator_manual import main as build_main
 from check_operator_manual import (LABEL_LOCATOR, LIST_AFTER_PARAGRAPH, MISNAMED_SOURCE_ANCHOR,
                                    SOURCES_LINE_FORMAT, STALE_SOURCE_ANCHOR, book_input_errors,
-                                   check, comment_depths, fix_anchors, frozen,
+                                   anchors, check, check_document_links, comment_depths,
+                                   fix_anchors, frozen,
                                    lists_after_paragraphs, main as check_main, source_anchor_error)
 import sources_format
 
@@ -561,6 +562,62 @@ class ManualChecks(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
 
+class DocumentLinks(unittest.TestCase):
+    """Local links in the results pages and area guides."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="cslib-frontier-document-links-")
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.write("results/README.md", "# Results\n\n## Remaining work\n")
+        self.write("CslibFrontier/Area/Basic.lean", "module\n")
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_working_links_pass(self):
+        self.write("results/book.md", "# Book\n\n[a](README.md#remaining-work) [b](#book) "
+                   "[c](../CslibFrontier/Area/Basic.lean#L999) [d](https://example.com/x#y)\n\n"
+                   "`[code](absent.md)`\n")
+        self.write("CslibFrontier/Area/AGENTS.md", "[a](Basic.lean) [b](../../results/book.md)\n")
+        self.assertEqual(check_document_links(self.repo), (5, []))
+
+    def test_code_in_a_heading_is_part_of_its_anchor(self):
+        self.write("results/README.md", "## Registered `simp`, `List<Nat>` and `[a](b)` sets\n"
+                   "```\n## Fenced\n```\n")
+        self.write("results/book.md", "[a](README.md#registered-simp-listnat-and-ab-sets) "
+                   "[b](README.md#registered---and--sets) [c](README.md#fenced)\n")
+        self.assertEqual(check_document_links(self.repo)[1], [
+            "results/book.md: missing Markdown anchor: README.md#registered---and--sets",
+            "results/book.md: missing Markdown anchor: README.md#fenced",
+        ])
+
+    def test_prose_starting_with_code_is_not_a_heading(self):
+        text = "`## Inline` starts a prose line.\n\n## Inline\n\n## Using `&lt;T&gt;`\n"
+        self.assertEqual(anchors(text), {"inline", "using-lttgt"})
+
+    def test_broken_links_name_the_document(self):
+        self.write("results/book.md", "[a](README.md#old-heading)\n")
+        self.write("CslibFrontier/Area/Sub/AGENTS.md", "[a](Moved.lean) [b](../../../../x.md)\n")
+        self.assertEqual(check_document_links(self.repo)[1], [
+            "CslibFrontier/Area/Sub/AGENTS.md: missing local link: Moved.lean",
+            "CslibFrontier/Area/Sub/AGENTS.md: local link escapes repository: ../../../../x.md",
+            "results/book.md: missing Markdown anchor: README.md#old-heading",
+        ])
+
+    def test_command_fails_on_a_broken_link(self):
+        clean = {"status": "pass", "errors": []}
+        for target, status in (("README.md", 0), ("absent.md", 1)):
+            self.write("results/book.md", f"[a]({target})\n")
+            output = io.StringIO()
+            with mock.patch("check_operator_manual.check", return_value=dict(clean, errors=[])), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(check_main(["--repo", str(self.repo)]), status)
+            self.assertEqual(json.loads(output.getvalue())["status"], "fail" if status else "pass")
+
+
 class SourceLineAnchors(unittest.TestCase):
     """A relative `.lean#L` link must start a declaration, attribute, docstring or section."""
 
@@ -1075,6 +1132,73 @@ class DiagramFreshness(unittest.TestCase):
         figure.unlink()
         with self.assertRaisesRegex(ValueError, 'Missing or changed diagram'):
             book.validate_manifest(self.root, self.output, ['README.md'])
+
+    def test_sharded_sources_files_manifest_latex_and_manual_check(self):
+        self.build()
+        # Unsharded hash stays byte-for-byte identical to sha(sources.md).
+        self.assertEqual(book.bibliography_sha256(self.root), book.sha(self.root / 'sources.md'))
+        (self.root / 'sources').mkdir()
+        shard = self.root / 'sources' / 'crypto.md'
+        shard.write_text('<a id="shardkey"></a>\n## shardkey\nSharded note.\n')
+        book.validate_inputs(self.root, ['README.md'])
+        self.assertEqual(list(book.bibliography_entries(self.root)), ['example', 'shardkey'])
+        self.assertNotEqual(book.bibliography_sha256(self.root), book.sha(self.root / 'sources.md'))
+        # Link into sources/crypto.md#shardkey compiles to \cite{shardkey} (resolved root for symlinked /tmp hosts).
+        self.assertTrue(book.base.is_sources_rel('sources/crypto.md'))
+        self.assertFalse(book.base.is_sources_rel('sources/sub/crypto.md'))
+        old_root = book.base.ROOT
+        book.base.ROOT = self.root.resolve()
+        try:
+            node = {'t': 'Link', 'c': [['', [], []], [{'t': 'Str', 'c': 'x'}], ['sources/crypto.md#shardkey', '']]}
+            self.assertEqual(book.base.transform(node, 'README.md'), {'t': 'RawInline', 'c': ['latex', r'\cite{shardkey}']})
+        finally:
+            book.base.ROOT = old_root
+        # Zero-entry / preamble-only individual shards are allowed when combined bibliography is non-empty.
+        empty_shard = self.root / 'sources' / 'preamble.md'
+        empty_shard.write_text('# Preamble-only shard\n\nNo entries yet.\n')
+        self.assertEqual(list(book.bibliography_entries(self.root)), ['example', 'shardkey'])
+        empty_shard.unlink()
+        # Cross-shard duplicate anchor is rejected by both book builder and check_operator_manual.
+        dup = self.root / 'sources' / 'dup.md'
+        dup.write_text('<a id="example"></a>\n## example\nDup.\n')
+        with self.assertRaisesRegex(ValueError, 'Duplicate bibliography key'):
+            book.bibliography_entries(self.root)
+        dup.unlink()
+        # Unlinked shard stays reachable via sources.md; formatting, label-locator, duplicate, and symlink guards hold.
+        with tempfile.TemporaryDirectory() as check_tmp:
+            repo = Path(check_tmp)
+            manual = repo / 'manual'
+            (manual / 'sources').mkdir(parents=True)
+            (manual / 'README.md').write_text(
+                '# Manual\n[Sources](sources.md)\n[Agent](AGENT_OPERATORS.md)\n'
+                '[Foo, Theorem 1](sources/crypto.md#shardkey)\n'
+            )
+            (manual / 'AGENT_OPERATORS.md').write_text('# Agent\n')
+            (manual / 'sources.md').write_text('<a id="example"></a>\n## example\nOne sentence.\n')
+            (manual / 'sources' / 'crypto.md').write_text(
+                '<a id="shardkey"></a>\n## shardkey\nFirst sentence. Second sentence.\n'
+            )
+            # `unlinked.md` has NO incoming link from README.md — exercises edges[sources.md].add(doc).
+            (manual / 'sources' / 'unlinked.md').write_text(
+                '<a id="unlinkedkey"></a>\n## unlinkedkey\nSingle sentence.\n'
+            )
+            res = check(repo, manual)
+            self.assertTrue(any('sources/crypto.md: Line 3' in e for e in res['errors']), res['errors'])
+            self.assertTrue(any(LABEL_LOCATOR in e for e in res['errors']), res['errors'])
+            self.assertFalse(any('Unreachable manual page: sources/unlinked.md' in e for e in res['errors']), res['errors'])
+            (manual / 'sources' / 'dup.md').write_text('<a id="example"></a>\n## example\nDup.\n')
+            dup_res = check(repo, manual)
+            self.assertTrue(any('duplicate source anchor `example`' in e for e in dup_res['errors']), dup_res['errors'])
+            (manual / 'sources' / 'dup.md').unlink()
+            # Dangling and external symlinks under sources/ are reported cleanly without opening or crashing.
+            (manual / 'sources' / 'dangling.md').symlink_to(manual / 'does-not-exist.md')
+            outside = repo / 'outside_secret.md'
+            outside.write_text('<a id="leaked"></a>\n## leaked\n[broken][missingref]\n')
+            (manual / 'sources' / 'ext.md').symlink_to(outside)
+            sym_res = check(repo, manual)
+            self.assertTrue(any('dangling.md: sources shard must not be a symlink' in e for e in sym_res['errors']), sym_res['errors'])
+            self.assertTrue(any('ext.md: sources shard must not be a symlink' in e for e in sym_res['errors']), sym_res['errors'])
+            self.assertFalse(any('missingref' in e for e in sym_res['errors']), sym_res['errors'])
 
 
 if __name__ == "__main__":

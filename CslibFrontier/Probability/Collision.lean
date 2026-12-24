@@ -9,8 +9,8 @@ module
 
 public import Cslib.Probability.StatisticalDistance
 public import CslibFrontier.Probability.Conditioning
+public import CslibFrontier.Probability.IID
 public import Mathlib.Analysis.Real.Sqrt
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.StatisticalDistance.L2Uniformity
 
@@ -31,6 +31,9 @@ The distance-to-uniform estimate is the Cauchy–Schwarz step in the leftover ha
 ## Main results
 
 * `Cslib.Probability.PMF.collisionProbability_eq_probability`: independent-sample experiment.
+* `Cslib.Probability.PMF.collisionProbability_prod`,
+  `Cslib.Probability.PMF.collisionProbability_piFin`: multiplicativity over independent pairs and
+  `Fin`-indexed independent product families.
 * `Cslib.Probability.PMF.collisionProbability_le_of_mass_le`: pointwise mass upper bounds.
 * `Cslib.Probability.PMF.exists_le_toReal_of_le_collisionProbability`: a heavy point from a lower
   bound on the collision probability.
@@ -40,11 +43,16 @@ The distance-to-uniform estimate is the Cauchy–Schwarz step in the leftover ha
 * `Cslib.Probability.PMF.four_mul_dist_sq_le_card_mul_sum_sq`: Cauchy–Schwarz between
   statistical distance and `ℓ₂` distance.
 * `Cslib.Probability.PMF.dist_uniform_le`: distance to uniform from excess collisions.
+* `Cslib.Probability.PMF.collisionProbability_eq_one_iff`,
+  `Cslib.Probability.PMF.collisionProbability_eq_inv_card_iff`: the bounds `1` and `1/n` are
+  reached exactly by point masses and by the uniform distribution, as Bauer states for the
+  expected Kappa of two texts from one source [Bauer, §16.1.3, p. 304][Bauer2002].
 
 ## References
 
 * [T. Holenstein, *Pseudorandom Generators from One-Way Functions: A Simple Construction for
   Any Hardness*][Holenstein2006], Section 3.3, proof of Lemma 1, equation (2).
+* [F. L. Bauer, *Decrypted Secrets*][Bauer2002]
 
 Adapted from Probability/Collision.lean on the cslib `crypto` branch at
 `5ff69ca93402e7c947208dc56396d6d86203ccd8`, using the upstream statistical-distance metric.
@@ -93,14 +101,18 @@ theorem collisionProbability_eq_probability [DecidableEq α] (p : PMF α) :
     ENNReal.toReal_natCast, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
   field_simp
 
-/-- Independent sources multiply their collision probabilities. -/
-theorem collisionProbability_prod [Finite α] [Finite β] (p : PMF α) (q : PMF β) :
+/-- Independent sources multiply their collision probabilities. Both types may be infinite. -/
+theorem collisionProbability_prod (p : PMF α) (q : PMF β) :
     collisionProbability (p.bind (fun a => q.map (a, ·))) =
       collisionProbability p * collisionProbability q := by
-  let := Fintype.ofFinite α
-  let := Fintype.ofFinite β
-  simp only [collisionProbability_eq_sum, Fintype.sum_prod_type, bind_map_prodMk_apply,
-    ENNReal.toReal_mul, mul_pow, ← Finset.mul_sum, ← Finset.sum_mul]
+  have hmul : Summable fun x : α × β => (p x.1).toReal ^ 2 * (q x.2).toReal ^ 2 :=
+    (summable_collision p).mul_of_nonneg (summable_collision q)
+      (fun _ => sq_nonneg _) (fun _ => sq_nonneg _)
+  have hcongr : (fun x : α × β => ((p.bind (fun a => q.map (a, ·))) x).toReal ^ 2) =
+      fun x => (p x.1).toReal ^ 2 * (q x.2).toReal ^ 2 := funext fun ⟨a, b⟩ => by
+    rw [bind_map_prodMk_apply, ENNReal.toReal_mul, mul_pow]
+  rw [collisionProbability, hcongr, hmul.tsum_prod]
+  simp only [tsum_mul_left, tsum_mul_right, collisionProbability]
 
 /-- A bound on each individual mass also bounds the probability of a collision. -/
 theorem collisionProbability_le_of_mass_le (p : PMF α) {bound : ℝ}
@@ -178,6 +190,29 @@ theorem collisionProbability_map_of_injective (p : PMF α)
   classical
   simp [collisionProbability_eq_probability, PMF.map, Function.comp_def, hf.eq_iff]
 
+/-- Independent `Fin`-indexed sources multiply their collision probabilities. The coordinate types
+may be dependent and infinite. -/
+theorem collisionProbability_piFin :
+    ∀ {k : ℕ} {α : Fin k → Type*} (p : (i : Fin k) → PMF (α i)),
+      collisionProbability (piFin p) = ∏ i, collisionProbability (p i)
+  | 0, _, _ => by
+    rw [collisionProbability, Fin.prod_univ_zero, tsum_eq_single (fun i => i.elim0)
+      (fun f hf => absurd (Subsingleton.elim f _) hf), piFin, PMF.pure_apply_self]
+    simp
+  | _ + 1, α, p => by
+    have hmap : piFin p =
+        ((p 0).bind fun a => (piFin fun j => p j.succ).map (a, ·)).map
+          (fun pair : α 0 × ((j : Fin _) → α j.succ) => Fin.cons (α := α) pair.1 pair.2) := by
+      simp only [piFin, PMF.map_bind, PMF.map_comp, Function.comp_def]
+    have hinj : Function.Injective
+        (fun pair : α 0 × ((j : Fin _) → α j.succ) => Fin.cons (α := α) pair.1 pair.2) := by
+      rintro ⟨a₁, v₁⟩ ⟨a₂, v₂⟩ h
+      exact Prod.ext
+        (by simpa only [Fin.cons_zero] using congrFun h 0)
+        (funext fun j => by simpa only [Fin.cons_succ] using congrFun h j.succ)
+    rw [hmap, collisionProbability_map_of_injective _ _ hinj, collisionProbability_prod,
+      collisionProbability_piFin (fun j => p j.succ), Fin.prod_univ_succ]
+
 /-- A uniform input conditioned on its image has collision probability reciprocal to the
 size of that image's fiber, even when different images have different fiber sizes. -/
 theorem collisionProbability_conditionalSnd_uniform_map [Fintype α] [Nonempty α]
@@ -221,5 +256,37 @@ theorem dist_uniform_le [Fintype α] [Nonempty α] (p : PMF α) :
   apply (le_div_iff₀ (by norm_num : (0 : ℝ) < 2)).mpr
   apply Real.le_sqrt_of_sq_le
   nlinarith [dist_uniform_sq_le p]
+
+/-! ### When the bounds are reached -/
+
+/-- **The collision probability is `1` exactly for a point mass.** The type may be infinite. -/
+theorem collisionProbability_eq_one_iff (p : PMF α) :
+    collisionProbability p = 1 ↔ ∃ a, p = _root_.PMF.pure a := by
+  constructor
+  · intro h
+    obtain ⟨a, ha⟩ := exists_le_toReal_of_le_collisionProbability p h.ge
+    have hpa : p a = 1 := by
+      rw [← ENNReal.toReal_eq_one_iff]
+      exact le_antisymm (toReal_apply_le_one p a) ha
+    refine ⟨a, PMF.ext fun b => ?_⟩
+    rw [_root_.PMF.pure_apply]
+    split_ifs with hb
+    · rw [hb, hpa]
+    · exact (PMF.apply_eq_zero_iff p b).2 (by rw [(PMF.apply_eq_one_iff p a).1 hpa]; simpa using hb)
+  · rintro ⟨a, rfl⟩
+    rw [collisionProbability, tsum_eq_single a (fun b hb => by simp [_root_.PMF.pure_apply, hb])]
+    simp
+
+/-- **The collision probability is `1/n` exactly for the uniform distribution.** -/
+theorem collisionProbability_eq_inv_card_iff [Fintype α] [Nonempty α] (p : PMF α) :
+    collisionProbability p = (Fintype.card α : ℝ)⁻¹ ↔ p = PMF.uniformOfFintype α := by
+  have hn : (0 : ℝ) < Fintype.card α := by exact_mod_cast Fintype.card_pos
+  constructor
+  · intro h
+    have hd := dist_uniform_sq_le p
+    rw [h, mul_inv_cancel₀ hn.ne', sub_self] at hd
+    exact dist_eq_zero.1 (by nlinarith [dist_nonneg (x := p) (y := PMF.uniformOfFintype α)])
+  · rintro rfl
+    exact collisionProbability_uniform
 
 end Cslib.Probability.PMF

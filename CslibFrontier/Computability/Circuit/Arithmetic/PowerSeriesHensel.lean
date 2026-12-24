@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Border
 public import CslibFrontier.Foundations.Data.MvPolynomial.Hessian
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
-import Mathlib.RingTheory.PowerSeries.Basic
 
 /-!
 # Power-series matrix-rank lower-semicontinuity and smooth-zero Hensel lifting
@@ -21,8 +20,8 @@ lower bounds from exact determinantal representations to approximative (border) 
 representations over any field `K` (characteristic-free) [Burgisser2000]:
 
 1. **Matrix-rank lower-semicontinuity
-   (`Matrix.rank_map_constantCoeff_le_rank_map_ofPowerSeries`):** Specializing the general
-   specialization-vs.-embedding inequality `Matrix.rank_map_le_rank_map_of_injective` (from
+   (`Cslib.ForMathlib.Matrix.rank_map_constantCoeff_le_rank_map_ofPowerSeries`):** Specializing the
+   general specialization-vs.-embedding inequality `Matrix.rank_map_le_rank_map_of_injective` (from
    `CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank`), evaluating any finite matrix `M` of
    formal power series over `K` at `X = 0` (`PowerSeries.constantCoeff`) does not exceed its rank
    over the formal Laurent series field `K⸨X⸩` (`HahnSeries.ofPowerSeries ℤ K`).
@@ -37,8 +36,8 @@ representations over any field `K` (characteristic-free) [Burgisser2000]:
 
 ## Main results
 
-* `Matrix.rank_map_constantCoeff_le_rank_map_ofPowerSeries`: power-series to Laurent-series
-  matrix-rank lower-semicontinuity.
+* `Cslib.ForMathlib.Matrix.rank_map_constantCoeff_le_rank_map_ofPowerSeries`: power-series to
+  Laurent-series matrix-rank lower-semicontinuity.
 * `Cslib.Circuits.Arithmetic.Approximates.exists_powerSeries_eq`: every `Q` approximating `f`
   comes from a power-series polynomial `Qps` reducing to `f` at `X = 0`.
 * `Cslib.Circuits.Arithmetic.exists_powerSeries_root_of_smooth_univariate`: characteristic-free
@@ -59,7 +58,9 @@ open scoped PowerSeries LaurentSeries
 
 /-! ### Part 1: Matrix-rank lower-semicontinuity -/
 
-namespace Matrix
+namespace Cslib.ForMathlib.Matrix
+
+open _root_.Matrix
 
 section RankLowerSemicontinuity
 
@@ -76,13 +77,14 @@ theorem rank_map_constantCoeff_le_rank_map_ofPowerSeries {m n K : Type*}
 
 end RankLowerSemicontinuity
 
-end Matrix
+end Cslib.ForMathlib.Matrix
 
 /-! ### Part 2: Power-series lifting of `Approximates` and characteristic-free Hensel lifting -/
 
 namespace Cslib.Circuits.Arithmetic
 
 open MvPolynomial
+open Cslib.ForMathlib.Matrix (rank_map_constantCoeff_le_rank_map_ofPowerSeries)
 
 section ApproximatesPowerSeries
 
@@ -410,15 +412,6 @@ theorem exists_powerSeries_zero_of_smooth_approximates {K : Type*} [Field K] {σ
     simpa only [RingHom.comp_id, MvPolynomial.eval₂_id, hQps_eval, map_zero] using
       (MvPolynomial.hom_eval₂ Qps (RingHom.id _) (HahnSeries.ofPowerSeries ℤ K) xtilde).symm
 
-private theorem hessian_map_eq {R S σ : Type*} [CommRing R] [CommRing S]
-    (φ : R →+* S) (x : σ → R) (p : MvPolynomial σ R) :
-    (MvPolynomial.hessian x p).map φ = MvPolynomial.hessian (φ ∘ x) (MvPolynomial.map φ p) := by
-  ext i j
-  simp only [Matrix.map_apply, MvPolynomial.hessian, MvPolynomial.pderiv_map,
-    MvPolynomial.eval_map]
-  simpa only [RingHom.comp_id, MvPolynomial.eval₂_id, Function.comp_def] using
-    MvPolynomial.hom_eval₂ (MvPolynomial.pderiv i (MvPolynomial.pderiv j p)) (RingHom.id R) φ x
-
 /-- **Hessian-rank lower-semicontinuity for approximating polynomials:** if `Q` approximates `f`
 and `xtilde : σ → K⟦X⟧` lifts `x₀ : σ → K` (i.e. `PowerSeries.constantCoeff (xtilde i) = x₀ i`),
 then the Hessian rank of `f` at `x₀` is at most the Hessian rank of `Q` at `xtilde` over
@@ -433,15 +426,15 @@ theorem rank_hessian_le_rank_hessian_of_approximates {K : Type*} [Field K]
   obtain ⟨Qps, hQps_L, hQps_0⟩ := hQ.exists_powerSeries_eq
   have hH0 : (MvPolynomial.hessian xtilde Qps).map PowerSeries.constantCoeff =
       MvPolynomial.hessian x₀ f := by
-    rw [hessian_map_eq, hQps_0]
+    rw [Cslib.ForMathlib.MvPolynomial.hessian_map_eq, hQps_0]
     congr 1
     exact funext hx
   have hHL : (MvPolynomial.hessian xtilde Qps).map (HahnSeries.ofPowerSeries ℤ K) =
       MvPolynomial.hessian (fun i => HahnSeries.ofPowerSeries ℤ K (xtilde i)) Q := by
-    rw [hessian_map_eq, hQps_L]
+    rw [Cslib.ForMathlib.MvPolynomial.hessian_map_eq, hQps_L]
     rfl
   rw [← hH0, ← hHL]
-  exact Matrix.rank_map_constantCoeff_le_rank_map_ofPowerSeries (MvPolynomial.hessian xtilde Qps)
+  exact rank_map_constantCoeff_le_rank_map_ofPowerSeries (MvPolynomial.hessian xtilde Qps)
 
 end MultivariateSmoothLift
 

@@ -49,6 +49,8 @@ public section
 namespace Cslib.TermRewriting
 
 open FirstOrder FirstOrder.Language
+open Cslib.ForMathlib.Relation (acyclic_of_rank)
+open Cslib.ForMathlib.Relation.Acyclic (exists_rank)
 
 universe u v w z
 
@@ -101,7 +103,7 @@ theorem wellFounded_child [Finite V] {G : RankedTermGraph L V} (h : Relation.Acy
     WellFounded G.Child := by
   classical
   let : Fintype V := Fintype.ofFinite V
-  obtain ⟨rank, _, hRank⟩ := h.exists_rank Finset.univ (by simp)
+  obtain ⟨rank, _, hRank⟩ := exists_rank h Finset.univ (by simp)
   exact (measure rank).wf.mono hRank
 
 /-- Unfold a well-founded graph into terms, using each variable vertex as a variable name. -/
@@ -305,10 +307,12 @@ theorem Realizes.closure_spec {G : RankedTermGraph L V} {requests : List (V × V
   obtain ⟨hf, rfl, _⟩ := inj ((model.app ha).symm.trans (eq.trans (model.app hb)))
   rw [eq_of_heq hf]
 
-private theorem finite_closure_spec {G : RankedTermGraph L V} {requests : List (V × V)}
+/-- Every model identifies the vertices of a closure class and rules out a
+constructor clash. No finiteness assumption on the vertex type is needed. -/
+theorem IsModel.closure_spec {G : RankedTermGraph L V} {requests : List (V × V)}
     {value : V → L.Term X} (model : G.IsModel requests value) :
     G.ClashFree (G.closure requests) ∧ G.closure requests ≤ Setoid.ker value := by
-  apply model.closure_spec
+  apply Realizes.closure_spec model
   intro _ _ _ _ _ _ eq
   obtain ⟨rfl, hf, hargs⟩ := Term.func.inj eq
   exact ⟨hf, rfl, congrFun (eq_of_heq hargs)⟩
@@ -379,7 +383,7 @@ theorem app_of_quotientGraph_app {G : RankedTermGraph L V} {s : Setoid V}
 /-- In a finite model, the term at each child has smaller size than the term at its parent. -/
 theorem IsModel.acyclic_child {G : RankedTermGraph L V} {requests : List (V × V)}
     {value : V → L.Term X} (model : G.IsModel requests value) : Relation.Acyclic G.Child := by
-  apply Relation.acyclic_of_rank (f := termSize ∘ value)
+  apply acyclic_of_rank (f := termSize ∘ value)
   rintro child parent ⟨arity, f, children, hp, i, rfl⟩
   simp only [Function.comp_apply]
   rw [model.app hp]
@@ -419,7 +423,7 @@ theorem IsModel.closure_clashFree_acyclic {G : RankedTermGraph L V} {requests : 
     {value : V → L.Term X} (model : G.IsModel requests value) :
     G.ClashFree (G.closure requests) ∧
       Relation.Acyclic (G.quotientGraph (G.closure requests)).Child := by
-  obtain ⟨free, sub⟩ := finite_closure_spec model
+  obtain ⟨free, sub⟩ := model.closure_spec
   obtain ⟨_, hquot, _⟩ := model.exists_quotientModel (G.closure requests)
     (fun {_ _} he => sub he)
   exact ⟨free, hquot.acyclic_child⟩
@@ -447,7 +451,7 @@ theorem IsModel.factors_quotient {G : RankedTermGraph L V} {requests : List (V �
       ((G.quotientGraph (G.closure requests)).readback h
         (Quotient.mk (G.closure requests) vertex)).subst σ = value vertex := by
   obtain ⟨σ, hmodel, hval⟩ := model.exists_quotientModel (G.closure requests)
-    (fun {_ _} he => (finite_closure_spec model).2 he)
+    (fun {_ _} he => model.closure_spec.2 he)
   exact ⟨σ, fun vertex => (hmodel.readback_subst h _).trans (hval vertex)⟩
 
 private def sharingExample : RankedTermGraph (TermGraph.language Bool) (Fin 4) where

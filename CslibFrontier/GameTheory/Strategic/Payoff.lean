@@ -46,8 +46,10 @@ them to `Cslib.GameTheory.CostGame` via utility negation (`PayoffGame.toCostGame
 ## Main results
 
 * `Cslib.GameTheory.PayoffGame.isPureNash_toCostGame_iff`,
-  `Cslib.GameTheory.PayoffGame.IsCoalitionProofUpTo.isStrongNash_toCostGame`: bridges to
-  `CostGame` equilibrium notions.
+  `Cslib.GameTheory.PayoffGame.isCoalitionProofUpTo_iff_toCostGame`,
+  `Cslib.GameTheory.PayoffGame.isCoalitionProofUpTo_one_iff_isPureNash`,
+  `Cslib.GameTheory.PayoffGame.isCoalitionProofUpTo_iff_isStrongNash_toCostGame`: bridges to
+  `CostGame` equilibrium notions (`IsPureNash`, `IsBeneficialDeviation`, `IsStrongNash`).
 * `Cslib.GameTheory.PayoffGame.weaklyDominatesOn_iff_toCostGame`,
   `Cslib.GameTheory.PayoffGame.isWeaklyDominatedOn_iff_toCostGame`,
   `Cslib.GameTheory.PayoffGame.idowdsIter_eq_toCostGame_idowdsSeq`: exact correspondence between
@@ -114,28 +116,58 @@ theorem IsStrictPureNash.isPureNash {G : PayoffGame ι S} {s : ∀ i, S i}
     (h : G.IsStrictPureNash s) : G.IsPureNash s :=
   fun i a => (eq_or_ne a (s i)).elim (fun ha => by simp [ha]) fun hne => (h i a hne).le
 
-/-- A profile `s` is **coalition-proof up to size `k`** (`k`-resilient in the strong uniform sense
-that no member of a deviating coalition of size at most `k` strictly gains; compare
-[DodisRabin2007], Section 8.4.1, and [AbrahamDolevGonenHalpern2006]) if for every coalition `C`
-with `C.card ≤ k` and every joint deviation `t`, every member `i ∈ C` has payoff at most
-`G.payoff i s`. -/
+/-- A profile `s` is **coalition-proof up to size `k`** (`k`-strong Nash / Pareto `k`-resilient;
+compare [Roughgarden2013CS364A], Lecture #15, Definition 3.1, and [DodisRabin2007], Sections 8.4.1
+and 8.5.1) if no coalition `C` with `C.card ≤ k` has a Pareto-improving joint deviation `t` under
+which every member weakly improves (`∀ i ∈ C, G.payoff i s ≤ G.payoff i (C.piecewise t s)`) and
+at least one member strictly gains (`∃ i ∈ C, G.payoff i s < G.payoff i (C.piecewise t s)`).
+
+This aligns directly with `CostGame.IsBeneficialDeviation` / `CostGame.IsStrongNash` via
+`G.toCostGame`, coinciding with `G.IsPureNash` at `k = 1` and `G.toCostGame.IsStrongNash` for
+`k ≥ Fintype.card ι`. Unlike a uniform per-member bound `∀ i ∈ C, payoff dev i ≤ payoff s i`, a
+sacrificial deviation that helps one member at another member's strict expense does not block
+`IsCoalitionProofUpTo`. For the weaker strict-all-gain variant (`¬ ∀ i ∈ C, ...`), see
+`CostGame.IsStrongEquilibrium` and `Bayesian.Game.IsInterimKResilientCE`. -/
 @[expose] def IsCoalitionProofUpTo (k : ℕ) (s : ∀ i, S i) : Prop :=
-  ∀ (C : Finset ι), C.card ≤ k → ∀ (t : ∀ i, S i), ∀ i ∈ C,
-    G.payoff i (C.piecewise t s) ≤ G.payoff i s
+  ∀ (C : Finset ι), C.card ≤ k → ∀ (t : ∀ i, S i),
+    ¬ ((∀ i ∈ C, G.payoff i s ≤ G.payoff i (C.piecewise t s)) ∧
+      ∃ i ∈ C, G.payoff i s < G.payoff i (C.piecewise t s))
+
+/-- `PayoffGame.IsCoalitionProofUpTo k s` coincides with having no `CostGame.IsBeneficialDeviation`
+of size at most `k` in `G.toCostGame`. -/
+theorem isCoalitionProofUpTo_iff_toCostGame {k : ℕ} {s : ∀ i, S i} :
+    G.IsCoalitionProofUpTo k s ↔
+      ∀ (C : Finset ι), C.card ≤ k → ∀ t, ¬ G.toCostGame.IsBeneficialDeviation s C t := by
+  simp only [IsCoalitionProofUpTo, CostGame.IsBeneficialDeviation, toCostGame_cost,
+    neg_le_neg_iff, neg_lt_neg_iff]
 
 /-- Coalition-proofness up to `k ≥ 1` implies `IsPureNash` via singleton coalitions. -/
 theorem IsCoalitionProofUpTo.isPureNash {G : PayoffGame ι S} {k : ℕ} {s : ∀ i, S i}
     (h : G.IsCoalitionProofUpTo k s) (hk : 1 ≤ k) : G.IsPureNash s := fun i a => by
-  simpa [Finset.piecewise_singleton] using
-    h {i} (by simp [hk]) (Function.update s i a) i (Finset.mem_singleton_self i)
+  by_contra! hlt
+  exact h {i} (by simpa using hk) (Function.update s i a)
+    ⟨fun j hj => by
+      obtain rfl := Finset.mem_singleton.mp hj
+      simpa [Finset.piecewise_singleton] using hlt.le,
+    i, Finset.mem_singleton_self i, by simpa [Finset.piecewise_singleton] using hlt⟩
 
-/-- Coalition-proofness up to `Fintype.card ι` implies `CostGame.IsStrongNash` on `G.toCostGame`. -/
-theorem IsCoalitionProofUpTo.isStrongNash_toCostGame [Fintype ι] {G : PayoffGame ι S} {k : ℕ}
-    {s : ∀ i, S i} (h : G.IsCoalitionProofUpTo k s) (hk : Fintype.card ι ≤ k) :
-    G.toCostGame.IsStrongNash s := by
-  rintro C t ⟨_, i, hi, hlt⟩
-  simp only [toCostGame_cost, neg_lt_neg_iff] at hlt
-  exact (h C (C.card_le_univ.trans hk) t i hi).not_gt hlt
+/-- Coalition-proofness up to size `1` coincides with `IsPureNash`. -/
+theorem isCoalitionProofUpTo_one_iff_isPureNash {s : ∀ i, S i} :
+    G.IsCoalitionProofUpTo 1 s ↔ G.IsPureNash s := by
+  refine ⟨fun h => h.isPureNash le_rfl, fun h C hC t ⟨_, i, hi, hlt⟩ => ?_⟩
+  have hCi : C = {i} :=
+    Finset.eq_singleton_iff_unique_mem.mpr ⟨hi, fun j hj => Finset.card_le_one.mp hC j hj i hi⟩
+  subst hCi
+  rw [Finset.piecewise_singleton] at hlt
+  exact (h i (t i)).not_gt hlt
+
+/-- Coalition-proofness up to `k ≥ Fintype.card ι` coincides with `CostGame.IsStrongNash` on
+`G.toCostGame`. -/
+theorem isCoalitionProofUpTo_iff_isStrongNash_toCostGame [Fintype ι] {k : ℕ} {s : ∀ i, S i}
+    (hk : Fintype.card ι ≤ k) :
+    G.IsCoalitionProofUpTo k s ↔ G.toCostGame.IsStrongNash s := by
+  rw [isCoalitionProofUpTo_iff_toCostGame, CostGame.IsStrongNash]
+  exact ⟨fun h C t => h C (C.card_le_univ.trans hk) t, fun h C _ t => h C t⟩
 
 /-- Strategy `a` **weakly dominates** strategy `b` for player `i` relative to surviving strategy
 sets `R` ([DodisRabin2007], Definition 8.8; [HalpernTeague2004]): `a` is at least as good as `b`
@@ -193,7 +225,6 @@ theorem idowdsStep_eq_cost (R : ∀ i, Set (S i)) :
       { b | ∃ hb : b ∈ R i, ¬ (G.toCostGame.restrict R).IsWeaklyDominated i ⟨b, hb⟩ } := by
   funext i
   ext b
-  simp only [mem_idowdsStep_iff, Set.mem_ofPred_eq]
   exact ⟨fun ⟨hb, hnd⟩ => ⟨hb, mt (G.isWeaklyDominatedOn_iff_toCostGame hb).mpr hnd⟩,
     fun ⟨hb, hnd⟩ => ⟨hb, mt (G.isWeaklyDominatedOn_iff_toCostGame hb).mp hnd⟩⟩
 
@@ -210,9 +241,8 @@ theorem idowdsIter_eq_toCostGame_idowdsSeq (k : ℕ) :
 theorem idowdsIter_zero : G.idowdsIter 0 = fun _ => Set.univ := by
   rw [idowdsIter_eq_toCostGame_idowdsSeq, CostGame.idowdsSeq_zero]
 
-theorem idowdsIter_succ (k : ℕ) : G.idowdsIter (k + 1) = G.idowdsStep (G.idowdsIter k) := by
-  rw [idowdsIter, CostGame.idowdsSeq_succ, ← idowdsIter_eq_toCostGame_idowdsSeq]
-  exact (G.idowdsStep_eq_cost (G.idowdsIter k)).symm
+theorem idowdsIter_succ (k : ℕ) : G.idowdsIter (k + 1) = G.idowdsStep (G.idowdsIter k) :=
+  (CostGame.idowdsSeq_succ ..).trans (G.idowdsStep_eq_cost (G.idowdsIter k)).symm
 
 @[simp]
 theorem mem_idowdsIter_succ_iff {k : ℕ} {i : ι} {b : S i} :
@@ -234,9 +264,8 @@ theorem idowdsIter_nonempty [Finite ι] [∀ j, Finite (S j)] [∀ j, Nonempty (
 
 /-- No strategy weakly dominates itself. -/
 theorem not_weaklyDominatesOn_self (R : ∀ i, Set (S i)) (i : ι) (a : S i) :
-    ¬ G.WeaklyDominatesOn R i a a := by
-  rintro ⟨_, s, _, hlt⟩
-  exact lt_irrefl _ hlt
+    ¬ G.WeaklyDominatesOn R i a a :=
+  fun ⟨_, _, _, hlt⟩ => lt_irrefl _ hlt
 
 end DecidablePlayer
 
@@ -265,12 +294,10 @@ private theorem idowdsStep_cutoff_eq {G : PayoffGame ι (fun _ => Fin (T + 1))}
   obtain ⟨hdom, hsurv⟩ := hbi m hm
   funext i
   ext r
-  simp only [mem_idowdsStep_iff, Set.mem_ofPred_eq]
-  refine ⟨fun ⟨hrle, hndom⟩ => ?_, fun hrle => ⟨Nat.le_succ_of_le hrle, hsurv i r hrle⟩⟩
-  rcases Nat.eq_or_lt_of_le hrle with heq | hlt
-  · rw [show r = ⟨m + 1, by omega⟩ from Fin.ext heq] at hndom
-    exact (hndom ⟨⟨m, by omega⟩, Nat.le_succ m, hdom i⟩).elim
-  · omega
+  refine ⟨fun ⟨hrle, hndom⟩ => Nat.le_of_lt_succ <| lt_of_le_of_ne hrle fun heq =>
+      hndom ⟨⟨m, by omega⟩, Nat.le_succ m,
+        (show r = (⟨m + 1, by omega⟩ : Fin (T + 1)) from Fin.ext heq) ▸ hdom i⟩,
+    fun hrle => ⟨Nat.le_succ_of_le hrle, hsurv i r hrle⟩⟩
 
 /-- Under `HasBackwardInductionDominance`, after `k ≤ T` rounds of `IDoWDS`, the surviving
 strategies of every player are precisely the cutoffs `r ≤ T - k`. -/
@@ -278,10 +305,7 @@ theorem idowdsIter_eq_le_sub {G : PayoffGame ι (fun _ => Fin (T + 1))}
     (hbi : G.HasBackwardInductionDominance) {k : ℕ} (hk : k ≤ T) :
     G.idowdsIter k = fun _ => { r : Fin (T + 1) | r.val ≤ T - k } := by
   induction k with
-  | zero =>
-    funext i
-    ext r
-    simp [Nat.le_of_lt_succ r.isLt]
+  | zero => exact funext fun _ => Set.ext fun r => by simp [Nat.le_of_lt_succ r.isLt]
   | succ k ih =>
     rw [idowdsIter_succ, ih (Nat.le_of_succ_le hk), show T - k = (T - (k + 1)) + 1 by omega]
     exact idowdsStep_cutoff_eq hbi (by omega)
@@ -293,10 +317,9 @@ theorem idowdsIter_eq_singleton_zero {G : PayoffGame ι (fun _ => Fin (T + 1))}
     (hbi : G.HasBackwardInductionDominance) :
     G.idowdsIter T = fun _ => {0} := by
   rw [idowdsIter_eq_le_sub hbi le_rfl]
-  funext i
-  ext r
-  simp only [Nat.sub_self, Set.mem_ofPred_eq, Nat.le_zero, Set.mem_singleton_iff, Fin.ext_iff,
-    Fin.val_zero]
+  exact funext fun _ => Set.ext fun r => by
+    simp only [Nat.sub_self, Set.mem_ofPred_eq, Nat.le_zero, Set.mem_singleton_iff, Fin.ext_iff,
+      Fin.val_zero]
 
 end BackwardInduction
 

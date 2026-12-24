@@ -8,11 +8,9 @@ import CslibFrontier.Computability.Communication.AlgebraicQuery
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Algebrization
 import CslibFrontier.Computability.Complexity.Classes.Oracle.AlgebrizationBPP
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Deterministic
-import CslibFrontier.Computability.QueryComplexity.AlgebraicOr
 import CslibFrontier.Foundations.BooleanAnalysis.BooleanQuotient
 import CslibFrontier.Foundations.Data.MvPolynomial.DisjointVars
 import Mathlib.Algebra.Polynomial.SpecificDegree
-import Mathlib.Tactic.ComputeDegree
 
 /-! Two moduli for the field of order eight, a degree-one extension of a nonempty oracle read under
 either of them and under every naming, a whole value read at a root, the independence of the naming
@@ -98,7 +96,7 @@ theorem value_singleton (E : ExtensionOracle {[true]} 1) (ν : FieldNaming) (c :
     (r : AdjoinRoot c.f) : E.value ν c [r] = r := by
   have hpoly : E.poly c.p c.f.natDegree 1 = MvPolynomial.X 0 :=
     eq_of_mem_restrictDegree_of_forall_eval_bitPoint (E.poly_mem_restrictDegree ..)
-      (MvPolynomial.X_mem_restrictDegree le_rfl 0) fun x => by
+      (Cslib.ForMathlib.MvPolynomial.X_mem_restrictDegree le_rfl 0) fun x => by
         rw [E.eval_poly, MvPolynomial.eval_X]
         simp [bitVal, List.ofFn_succ]
   change (ν c).symm (eval (fun i : Fin 1 => ν c ([r].get i)) (E.poly c.p c.f.natDegree 1)) = r
@@ -165,8 +163,9 @@ example (A : Set (List Bool)) :
   ext L
   constructor
   · rintro ⟨program, h, hL⟩
-    exact ⟨_, ⟨program, h.isOraclePolyTimeOn, fun _ => rfl⟩, hL⟩
-  · rintro ⟨f, ⟨program, h, hf⟩, hL⟩
+    exact ⟨_, .of_program h.isOraclePolyTimeOn fun _ => rfl, hL⟩
+  · rintro ⟨f, hf, hL⟩
+    obtain ⟨program, h, hf⟩ := hf.exists_bool_program
     exact ⟨program, h.isOraclePPTOn, fun a => (hL a).trans (by rw [← hf a])⟩
 
 /-- The same for nondeterministic polynomial time. -/
@@ -176,8 +175,9 @@ example (A : Set (List Bool)) :
   ext L
   constructor
   · rintro ⟨W, hW, ⟨program, h, hWP⟩, hL⟩
-    exact ⟨W, hW, ⟨_, ⟨program, h.isOraclePolyTimeOn, fun _ => rfl⟩, hWP⟩, hL⟩
-  · rintro ⟨W, hW, ⟨f, ⟨program, h, hf⟩, hWP⟩, hL⟩
+    exact ⟨W, hW, ⟨_, .of_program h.isOraclePolyTimeOn fun _ => rfl, hWP⟩, hL⟩
+  · rintro ⟨W, hW, ⟨f, hf, hWP⟩, hL⟩
+    obtain ⟨program, h, hf⟩ := hf.exists_bool_program
     exact ⟨W, hW, ⟨program, h.isOraclePPTOn, fun a => (hWP a).trans (by rw [← hf a])⟩, hL⟩
 
 /-! ### Words that code no query -/

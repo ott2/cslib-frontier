@@ -32,7 +32,8 @@ occurrences of the item `a_p` at positions `q ≥ p` (`Cslib.Streaming.suffixCou
 of each item telescopes, so `𝔼 X = F_k` (`Cslib.Streaming.expect_fkBasicEstimate`). By
 `a ^ k - b ^ k ≤ (a - b) k a ^ (k - 1)` (`Nat.succ_pow_sub_pow_le`),
 `𝔼 X² ≤ k F₁ F_{2k-1}` (`Cslib.Streaming.expect_fkBasicEstimate_sq_le`), and the power-sum
-inequality `F₁ F_{2k-1} ≤ n ^ (1 - 1/k) F_k²` of the source (`Finset.sum_mul_sum_pow_le`, raised to
+inequality `F₁ F_{2k-1} ≤ n ^ (1 - 1/k) F_k²` of the source
+(`Cslib.ForMathlib.Finset.sum_mul_sum_pow_le`, raised to
 the `k`-th power: `Cslib.Streaming.length_mul_freqMoment_pow_le`) bounds the variance by
 `k n ^ (1 - 1/k) F_k²`.
 
@@ -95,6 +96,7 @@ public section
 namespace Cslib.Streaming
 
 open Finset Probability
+open Cslib.ForMathlib.Finset (sum_mul_sum_pow_le)
 open scoped BigOperators
 
 variable {α : Type*} [DecidableEq α]
@@ -141,7 +143,7 @@ theorem sum_range_pow_sub_pow_suffixCount {k : ℕ} (hk : k ≠ 0) (s : List α)
     ∑ p ∈ range s.length, (suffixCount s p ^ k - (suffixCount s p - 1) ^ k) =
       freqMoment k s := by
   induction s with
-  | nil => simp [freqMoment]
+  | nil => simp
   | cons a s ih =>
     rw [List.length_cons, sum_range_succ']
     simp only [suffixCount_cons_succ, suffixCount_cons_zero, Nat.add_sub_cancel, ih]
@@ -194,7 +196,7 @@ the `k`-th power, with `k = j + 1`. -/
 theorem length_mul_freqMoment_pow_le (j : ℕ) (s : List α) :
     (s.length * freqMoment (2 * j + 1) s) ^ (j + 1) ≤
       s.toFinset.card ^ j * freqMoment (j + 1) s ^ (2 * (j + 1)) := by
-  have h := Finset.sum_mul_sum_pow_le s.toFinset (c := fun a => s.count a)
+  have h := sum_mul_sum_pow_le s.toFinset (c := fun a => s.count a)
     (fun _ _ => Nat.zero_le _) j
   simp only [Nat.cast_id, List.sum_toFinset_count_eq_length] at h
   exact h
@@ -210,7 +212,7 @@ position of the stream its mean is `F_k`, for `k ≠ 0`. -/
 theorem expect_fkBasicEstimate {k : ℕ} (hk : k ≠ 0) (s : List α) :
     𝔼 p : Fin s.length, fkBasicEstimate k s p = freqMoment k s := by
   rcases Nat.eq_zero_or_pos s.length with h0 | hpos
-  · simp [List.length_eq_zero_iff.1 h0, freqMoment]
+  · simp [List.length_eq_zero_iff.1 h0]
   · rw [Fintype.expect_eq_sum_div_card, Fintype.card_fin]
     simp only [fkBasicEstimate]
     rw [← mul_sum, Fin.sum_univ_eq_sum_range (fun p => ((suffixCount s p ^ k -
@@ -226,7 +228,7 @@ theorem expect_fkBasicEstimate_sq_le {k : ℕ} (hk : k ≠ 0) (s : List α) :
       k * s.length * freqMoment (2 * k - 1) s := by
   obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
   rcases Nat.eq_zero_or_pos s.length with h0 | hpos
-  · simp [List.length_eq_zero_iff.1 h0, freqMoment]
+  · simp [List.length_eq_zero_iff.1 h0]
   · rw [Fintype.expect_eq_sum_div_card, Fintype.card_fin]
     simp only [fkBasicEstimate, mul_pow]
     rw [← mul_sum, Fin.sum_univ_eq_sum_range (fun p => ((suffixCount s p ^ (j + 1) -
@@ -393,7 +395,7 @@ theorem dens_fkSketch_error_le {n : ℕ} (hk : k ≠ 0) {η : ℝ} (hη : 0 < η
     · rw [pow_zero]
       exact_mod_cast dens_le_one
     have : Nonempty (Fin (2 * r)) := ⟨⟨0, by omega⟩⟩
-    rw [filter_false_of_mem fun _ _ => by simp [run_fkSketch, freqMoment], dens_empty,
+    rw [filter_false_of_mem fun _ _ => by simp [run_fkSketch], dens_empty,
       NNRat.cast_zero]
     positivity
   have hne : Nonempty (Fin s.length) := ⟨⟨0, List.length_pos_iff.2 hs⟩⟩

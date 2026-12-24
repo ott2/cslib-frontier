@@ -9,14 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Quantum.Composition.Simulator
 public import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.DependentComp
-import CslibFrontier.Crypto.Protocols.UC.Quantum.Composition.QPT.Relay
-import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.DependentAbsorb
-import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.DependentLiftCert
+import CslibFrontier.Crypto.Protocols.UC.Quantum.Composition.QPT.Handler
 import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.Link
-import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
+import CslibFrontier.Computability.Probabilistic.Oracle.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
-import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 
 /-!
 # A strict-QPT certificate for the local quantum child simulator
@@ -49,26 +45,6 @@ open Cslib.Quantum Cslib.Probability Turing.MultiTapeTM DepWordInterface DepLift
 namespace ReplacementQPT
 
 /-! ### Word programs for the two routes -/
-
-section
-
-variable {n : ℕ} {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
-  {a : WordPort (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)}
-  {b : WordPort (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂)}
-  (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NetQ NetR)
-
-/-- A child reply to a forwarded outer request is rejected at the party port. -/
-private abbrev outerNorm (a : WordPort (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁))
-    (r : List Bool) :=
-  if isChild r then false :: party.reply none
-  else (WordInterface.net (party.sum (net.sum a))).replyNormalize () r
-
-private theorem norm_eq (r : List Bool) :
-    (party.sum (net.sum a)).reply
-      (outerReply ((party.sum (net.sum b)).replyDecoder.decode r)) = outerNorm party net a r := by
-  rcases r with _ | ⟨_ | _, _ | ⟨_ | _, t⟩⟩ <;> rfl
-
-end
 
 variable {n : ℕ} {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
   {LP : ℕ → Fin n × In → Type} {LN : ℕ → NetQ → Type}
@@ -111,76 +87,35 @@ private theorem step_at (p : PPTParam n) (w s : List Bool)
   subst q
   rfl
 
-private abbrev original (p : PPTParam n) (w s : List Bool) :=
-  ProbOracleComp.simulate (relay p.replyBound)
-    (qWordHandle S (WordInterface.net b) (WordInterface.net a) l₂ l₁ cert.own cert.codec
-      p ((), w.tail.tail) s)
-
-private theorem child_eq (hz : b.replyDecoder.decode [] = .inl none)
-    (p : PPTParam n) (w s : List Bool) (hb : isChild w = true) :
-    step party net lp ln cert p w s =
-      (fun r => (true :: true :: r.1, r.2)) <$> original cert p w s := by
-  have hq : (party.sum (net.sum a)).queryDecoder.decode w =
-      Sum.inr (Sum.inr (a.queryDecoder.decode w.tail.tail)) := by
-    rcases w with _ | ⟨_ | _, _ | ⟨_ | _, t⟩⟩ <;> first | rfl | contradiction
-  rw [step_at party net lp ln cert p w s _ hq]
-  simp only [original, qWordHandle]
-  refine (congrArg _ ((qLowerWith_map _ _ _ _ _ _).trans
-    (congrArg _ (lower_child party net b lp ln l₂ hz _ _ _ _)))).trans ?_
-  refine (Functor.map_map _ _ _).trans (Eq.trans ?_
-    (congrArg ((fun r : List Bool × List Bool => (true :: true :: r.1, r.2)) <$> ·)
-      (ProbOracleComp.simulate_map (relay p.replyBound) _ _)).symm)
-  exact (Functor.map_map (f := FunctionOracleComp _)
-    (fun r : RoutedNetR SubOut NR₁ × (S p.secParam p.corrupted).State =>
-      (a.reply r.1, (cert.codec p.secParam p.corrupted).enc r.2))
-    (fun r : List Bool × List Bool => (true :: true :: r.1, r.2)) _).symm
-
-private abbrev forwarded (p : PPTParam n) (w s : List Bool) :=
-  (fun r => (outerNorm party net a r,
-    (cert.codec p.secParam p.corrupted).enc ((cert.codec p.secParam p.corrupted).decode s))) <$>
-    (List.take p.replyBound <$>
-      ProbOracleComp.query (spec := fun _ : (DeviceOperation ⊕ Unit) × List Bool => List Bool)
-        (.inr (), passWord (.const (WordInterface.net (party.sum (net.sum a))))
-          (fun k => Sum.elim (cp k) (Sum.elim (cn k) (c₁ k))) p.secParam () w))
-
-private theorem lower_outer {α : Type} {j₂ : Fin n × In ⊕ NetQ ⊕ RoutedNetQ n SubIn NQ₂}
-    (p : PPTParam n) (s' : α)
-    (pos' : WirePos (D p.secParam ⊕
-      Sum.elim (LP p.secParam) (Sum.elim (LN p.secParam) (L₂ p.secParam)) j₂)) :
-    qLowerWith (WordInterface.net (party.sum (net.sum b)))
-        (lendSum lp (lendSum ln l₂) p.secParam) pos' p.replyBound
-        ((fun r => (outerReply (OuterR₁ := RoutedNetR SubOut NR₁) r, s')) <$>
-          ProbOracleComp.query (Sum.inr (Sigma.mk j₂ Function.Embedding.inr))) =
-      (fun w => (outerReply (OuterR₁ := RoutedNetR SubOut NR₁)
-          ((party.sum (net.sum b)).replyDecoder.decode (w.take p.replyBound)), s')) <$>
-        ProbOracleComp.query (.inr (), encProd encBits (encList encUnary)
-          ((party.sum (net.sum b)).query j₂,
-            lentPositions pos' (lendSum lp (lendSum ln l₂) p.secParam j₂)
-              Function.Embedding.inr)) :=
-  ((qLowerWith_map _ _ _ _ _ _).trans (congrArg _ (qLowerWith_query_inr _ _ _ _ _ _))).trans
-    ((Functor.map_map (f := FunctionOracleComp _) _ _ _).trans
-      (Functor.map_map (f := FunctionOracleComp _) _ _ _))
-
-private theorem forward_eq (p : PPTParam n) (w s : List Bool) (hb : isChild w = false) :
-    step party net lp ln cert p w s =
-      forwarded party net (cp := cp) (cn := cn) cert p w s := by
-  dsimp only [forwarded, passWord, DepWordInterface.const, WordInterface.net]
+private theorem step_eq (hz : b.replyDecoder.decode [] = .inl none)
+    (p : PPTParam n) (w s : List Bool) :
+    step party net lp ln cert p w s = routeWord party net cert () cp cn p w s := by
+  by_cases hb : isChild w = true
+  · rw [routeWord_child party net cert () cp cn p w s hb,
+      step_at party net lp ln cert p w s _ ((decode_child_iff party net a w _).mpr ⟨hb, rfl⟩)]
+    exact (congrArg _ ((qLowerWith_map _ _ _ _ _ _).trans
+      (congrArg _ (lower_child party net b lp ln l₂ hz _ _ _ _)))).trans
+        (Functor.map_map _ _ _)
+  rw [routeWord_outer party net cert () cp cn p w s (Bool.eq_false_iff.mpr hb)]
+  dsimp only
   generalize hq : (party.sum (net.sum a)).queryDecoder.decode w = q
   rw [step_at party net lp ln cert p w s q hq]
   rcases q with x | x | j
   case inr.inr =>
-    rcases w with _ | ⟨_ | _, _ | ⟨_ | _, t⟩⟩ <;> first | contradiction | cases Sum.inr.inj hq
+    exact (hb ((decode_child_iff party net a w j).mp hq).1).elim
   all_goals
     dsimp only [Sum.elim, lendSum]
     first
-      | have hq' := (congrArg _ (qHybridSimMachine_handle_party x _)).trans
-          (lower_outer party net lp ln (l₂ := l₂) (b := b) (D := D) (NR₁ := NR₁)
-            (j₂ := .inl x) p ((cert.codec p.secParam p.corrupted).decode s)
-            ((cert.own p.secParam).frame (cp p.secParam x) (lp p.secParam x)))
-      | have hq' := (congrArg _ (qHybridSimMachine_handle_net x _)).trans
-          (lower_outer party net lp ln (l₂ := l₂) (b := b) (D := D) (NR₁ := NR₁)
-            (j₂ := .inr (.inl x)) p ((cert.codec p.secParam p.corrupted).decode s)
-            ((cert.own p.secParam).frame (cn p.secParam x) (ln p.secParam x)))
+      | have hq' := (congrArg (qLowerWith (WordInterface.net (party.sum (net.sum b)))
+            (lendSum lp (lendSum ln l₂) p.secParam)
+            ((cert.own p.secParam).frame (cp p.secParam x) (lp p.secParam x)) p.replyBound)
+            (qHybridSimMachine_handle_party x ((cert.codec p.secParam p.corrupted).decode s))).trans
+          (qLowerWith_map_query_inr _ _ _ _ _ _ _)
+      | have hq' := (congrArg (qLowerWith (WordInterface.net (party.sum (net.sum b)))
+            (lendSum lp (lendSum ln l₂) p.secParam)
+            ((cert.own p.secParam).frame (cn p.secParam x) (ln p.secParam x)) p.replyBound)
+            (qHybridSimMachine_handle_net x ((cert.codec p.secParam p.corrupted).decode s))).trans
+          (qLowerWith_map_query_inr _ _ _ _ _ _ _)
     refine (congrArg ((fun r : _ × (S p.secParam p.corrupted).State =>
       ((party.sum (net.sum a)).reply r.1,
         (cert.codec p.secParam p.corrupted).enc r.2)) <$> ·) hq').trans ?_
@@ -190,72 +125,7 @@ private theorem forward_eq (p : PPTParam n) (w s : List Bool) (hb : isChild w = 
     refine (Functor.map_map (f := FunctionOracleComp _) _ _ _).trans
       (Eq.trans ?_ (Functor.map_map (f := FunctionOracleComp _) (List.take p.replyBound) _ _).symm)
     exact congrArg (· <$> _) (funext fun v : List Bool =>
-      congrArg (·, _) (norm_eq party net (a := a) (b := b) (v.take p.replyBound)))
-
-/-! ### Uniform running time and state growth -/
-
-private theorem child_ppt :
-    IsOraclePPTOn (inputEnc n Unit) (encProd encBits encBits)
-      (fun x => original cert x.1 x.2.1.2 x.2.2) :=
-  cert.handle.isOraclePPTOn_simulate
-    (operationEncoding := encFinite (DeviceOperation ⊕ Unit))
-    (prepare := fun x : Input n Unit => (x.1, ((), x.2.1.2.tail.tail), x.2.2))
-    (handler := fun x : Input n Unit => relay x.1.replyBound)
-    (by
-      unfold inputEnc encHandlerCall
-      realize_ppt) (relay_ppt cap_ppt)
-
-variable (hc : HasLendCard n (.const (WordInterface.net (party.sum (net.sum a))))
-    (fun k => Sum.elim (cp k) (Sum.elim (cn k) (c₁ k))))
-
-include hc in
-private theorem forward_ppt :
-    IsOraclePPTOn (inputEnc n Unit) (encProd encBits encBits)
-      (fun x => forwarded party net (cp := cp) (cn := cn) cert x.1 x.2.1.2 x.2.2) := by
-  have hn : ComputableInPolyTime (outerNorm party net a) encBits encBits :=
-    ComputableInPolyTime.ite isChild_ppt (.const _)
-      ((WordInterface.net (party.sum (net.sum a))).computable_replyNormalize.comp
-        ((ComputableInPolyTime.const ()).prod ComputableInPolyTime.id'))
-  have hs := cert.normalize
-  exact (IsOraclePPTOn.query_take (Sum.inr () : DeviceOperation ⊕ Unit)
-    (passWord_ppt Unit (.const _) hc ()) cap_ppt).map_with
-    (by
-      unfold inputEnc encHandlerCall
-      realize_ppt)
-
-include hc in
-private theorem handle_ppt (hz : b.replyDecoder.decode [] = .inl none) :
-    IsOraclePPTOn (inputEnc n Unit) (encProd encBits encBits)
-      (fun x => step party net lp ln cert x.1 x.2.1.2 x.2.2) := by
-  refine (IsOraclePPTOn.cond
-    (isChild_ppt.comp (g := fun x : Input n Unit => x.2.1.2)
-      (by
-        unfold inputEnc encHandlerCall
-        realize_ppt))
-    ((child_ppt cert).map
-      (f := fun x : List Bool × List Bool => (true :: true :: x.1, x.2)) (by realize_ppt))
-    (forward_ppt party net cert hc)).of_eq fun x => ?_
-  cases h : isChild x.2.1.2
-  · simpa only [Function.comp_apply, h, Bool.false_eq_true, ↓reduceIte, WordInterface.net] using
-      (forward_eq party net lp ln cert _ _ _ h).symm
-  · simpa only [Function.comp_apply, h, ↓reduceIte, WordInterface.net] using
-      (child_eq party net lp ln cert hz _ _ _ h).symm
-
-private theorem liftCert_preserve (hz : b.replyDecoder.decode [] = .inl none)
-    (p : PPTParam n) (w : List Bool) (s : (S p.secParam p.corrupted).State)
-    (result : List Bool × List Bool)
-    (hresult : result ∈ OracleComp.support (step party net lp ln cert p w
-      ((cert.codec p.secParam p.corrupted).enc s))) :
-    result.2.length ≤ ((cert.codec p.secParam p.corrupted).enc s).length +
-      if isChild w then cert.growth p w.tail.tail else 0 := by
-  cases hb : isChild w
-  · rw [forward_eq party net lp ln cert p w _ hb] at hresult
-    simp only [forwarded, WordCodec.decode_enc] at hresult
-    obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hresult
-    exact Nat.le_add_right _ _
-  · rw [child_eq party net lp ln cert hz p w _ hb] at hresult
-    obtain ⟨r, hr, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hresult
-    exact cert.preserve p ((), w.tail.tail) s r (ProbOracleComp.support_simulate_subset _ _ hr)
+      congrArg (·, _) (reply_outerReply party net (a := a) (b := b) (v.take p.replyBound)))
 
 /-- Lift a uniform strict-QPT certificate to the composed simulator. Forwarding uses no
 additional private state, wires or gates. Only child activations use the growth allowance. -/
@@ -270,15 +140,18 @@ def liftCert (hz : b.replyDecoder.decode [] = .inl none) (width : HasLendCard n
   codec := cert.codec
   own := cert.own
   init := cert.init
-  handle := handle_ppt party net lp ln cert width hz
+  handle := (routeWord_ppt party net cert () width).of_eq
+    (fun x => (step_eq party net lp ln cert hz x.1 x.2.1.2 x.2.2).symm)
   normalize := cert.normalize
   lendCard := width
   growth p w := if isChild w then cert.growth p w.tail.tail else 0
-  growth_poly :=
-    (show PolyBounded (fun x : PPTParam n × List Bool => (encProd (encPPTParam n) encBits x).length)
-      (fun x => cert.growth x.1 x.2.tail.tail) by
-      growth_poly [cert.growth_poly, List.length_tail]).mono (fun x => by split <;> simp)
-  preserve p q s result hresult := liftCert_preserve party net lp ln cert hz p q.2 s result hresult
+  growth_poly := routeGrowth_poly cert
+  preserve := by
+    rintro p ⟨⟨⟩, w⟩ s result hresult
+    change result ∈ OracleComp.support (step party net lp ln cert p w
+      ((cert.codec p.secParam p.corrupted).enc s)) at hresult
+    rw [step_eq party net lp ln cert hz] at hresult
+    exact routeWord_preserve party net cert () cp cn p w s result hresult
   elementary := by
     rintro k C (x | q | j) s
     case inr.inr =>
@@ -313,22 +186,9 @@ theorem lift_reply (hz : b.replyDecoder.decode [] = .inl none)
       (WordInterface.net (party.sum (net.sum b))) (WordInterface.net (party.sum (net.sum a)))
       (lendSum lp (lendSum ln l₂)) := by
   obtain ⟨g, hg, hb⟩ := h
-  obtain ⟨f, hf, hu⟩ :=
-    (UniformNormalization.const
-      (WordInterface.net (party.sum (net.sum a)))).exists_reply_take_bound n
-  refine ⟨fun p => g p + 2 + f p + (party.reply none).length + 1,
-    (((hg.add (.const _)).add hf).add (.const _)).add (.const _), fun p q pos s x hx => ?_⟩
+  obtain ⟨f, hf, hr⟩ := exists_outerNorm_take_bound party net a
+  refine ⟨fun p => g p + 2 + f p, (hg.add (.const _)).add hf, fun p q pos s x hx => ?_⟩
   change (S p.secParam p.corrupted).State at s
-  have hr (w : List Bool) :
-      (outerNorm party net a (w.take p.replyBound)).length ≤
-        g p + 2 + f p + (party.reply none).length + 1 := by
-    have ht : ((WordInterface.net (party.sum (net.sum a))).replyNormalize ()
-        (w.take p.replyBound)).length ≤ f p := hu p q w
-    unfold outerNorm
-    split
-    · rw [List.length_cons]
-      omega
-    · omega
   rcases q with y | q | j
   case inr.inr =>
     dsimp only [qHybridSimMachine, Sum.elim] at pos x hx
@@ -340,18 +200,17 @@ theorem lift_reply (hz : b.replyDecoder.decode [] = .inl none)
         (((S p.secParam p.corrupted).handle j).run s)))
     obtain ⟨y, hy, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp (hq ▸ hx)
     have ht := hb p j pos s y (ProbOracleComp.support_simulate_subset _ _ hy)
-    exact (Nat.succ_le_succ (Nat.succ_le_succ ht)).trans (by grind)
+    exact (Nat.succ_le_succ (Nat.succ_le_succ ht)).trans (Nat.le_add_right _ _)
   all_goals
     dsimp only [qHybridSimMachine, Sum.elim] at pos x hx
-    first
-      | have hq' := (congrArg _ (qHybridSimMachine_handle_party y s)).trans
-          (lower_outer party net lp ln (l₂ := l₂) (b := b) (D := D) (NR₁ := NR₁) (j₂ := .inl y)
-            p s pos)
-      | have hq' := (congrArg _ (qHybridSimMachine_handle_net q s)).trans
-          (lower_outer party net lp ln (l₂ := l₂) (b := b) (D := D) (NR₁ := NR₁)
-            (j₂ := .inr (.inl q)) p s pos)
+    have hq' := (congrArg (qLowerWith (WordInterface.net (party.sum (net.sum b)))
+          (lendSum lp (lendSum ln l₂) p.secParam) pos p.replyBound)
+        (by first | exact qHybridSimMachine_handle_party y s
+                  | exact qHybridSimMachine_handle_net q s)).trans
+      (qLowerWith_map_query_inr _ _ _ _ _ _ _)
     obtain ⟨w, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp (hq' ▸ hx)
-    simpa only [← norm_eq party net (b := b), WordInterface.net] using hr w
+    simpa only [← reply_outerReply party net (b := b), WordInterface.net] using
+      (hr p w).trans (Nat.le_add_left _ _)
 
 end ReplacementQPT
 

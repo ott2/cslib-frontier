@@ -28,12 +28,12 @@ in `H` asks for a bijection `f : V ≃ W` carrying `v` to `w`, neighbors of `v` 
 and colors of the previous round to equal colors. Because `SimpleGraph.refineColoring` records a
 vertex's old color together with the multiset of old colors of its **neighbors**, while a bijection
 on `V` and `W` must also match the **non-neighbors** of each color, such a bijection exists
-(`SimpleGraph.exists_equiv_adj_iff_refineColoring_eq`) if and only if `v` and `w` receive the same
-refined color and the two graphs have the same color histogram in the previous round (compare
-[CaiFurerImmerman1992], Section 5, where `1`-dimensional Weisfeiler–Leman explicitly records counts
-across every adjacency relation including non-adjacency). When no other pebble is placed, moving a
-pebble simply matches the vertices color by color, which is equality of the previous round's color
-histograms (`Equiv.exists_apply_eq_iff_map_univ_eq`).
+(`Cslib.ForMathlib.SimpleGraph.exists_equiv_adj_iff_refineColoring_eq`) if and only if `v` and `w`
+receive the same refined color and the two graphs have the same color histogram in the previous
+round (compare [CaiFurerImmerman1992], Section 5, where `1`-dimensional Weisfeiler–Leman explicitly
+records counts across every adjacency relation including non-adjacency). When no other pebble is
+placed, moving a pebble simply matches the vertices color by color, which is equality of the
+previous round's color histograms (`Cslib.ForMathlib.Equiv.exists_apply_eq_iff_map_univ_eq`).
 
 Simultaneous induction over the placed-pebble set `S : Set (Fin 2)` therefore identifies winning
 positions of the `(n + 1)`-round bijective `2`-pebble game with round-`n` color histograms and
@@ -60,11 +60,13 @@ unions `G ⊕g H`.
 
 ## Main results
 
-* `SimpleGraph.exists_equiv_adj_iff_refineColoring_eq`: a color-preserving bijection carrying `v`
-  to `w` and neighbors of `v` to neighbors of `w` exists iff `v` and `w` have equal refined colors
-  and the overall color multisets agree.
+* `Cslib.ForMathlib.SimpleGraph.exists_equiv_adj_iff_refineColoring_eq`: a color-preserving
+  bijection carrying `v` to `w` and neighbors of `v` to neighbors of `w` exists iff `v` and `w`
+  have equal refined colors and the overall color multisets agree.
 * `Cslib.Logic.FO.partialIsoOn_graph_iff`: partial isomorphisms on simple graphs reduce to
   coordinatewise equality and adjacency on placed pebbles.
+* `Cslib.Logic.FO.bijPebbleWinsForever_sum_right`: taking the disjoint union with a common graph
+  `K` preserves Duplicator's infinite bijective `k`-pebble game strategy from `∅`.
 * `Cslib.Logic.FO.bijPebbleWins_graph_iff`, `Cslib.Logic.FO.bijPebbleWins_graph_empty_iff`,
   `Cslib.Logic.FO.bijPebbleWins_graph_singleton_iff`,
   `Cslib.Logic.FO.bijPebbleWins_graph_univ_iff`: round-by-round equivalence between the bijective
@@ -94,6 +96,7 @@ unions `G ⊕g H`.
 public section
 
 open FirstOrder Language Structure SimpleGraph
+open Cslib.ForMathlib.Equiv (exists_apply_eq_iff_map_univ_eq)
 
 /-! ### Fiber bijections for one round of color refinement -/
 
@@ -155,7 +158,7 @@ private theorem count_map_adjLabel [DecidableEq V] [DecidableEq β] (G : SimpleG
 /-- A bijection `f : V ≃ W` carrying `v` to `w`, neighbors of `v` to neighbors of `w`, and
 `χ`-colors to `ψ`-colors exists if and only if `v` and `w` receive the same refined color and `χ`
 and `ψ` have the same overall multiset of colors. -/
-theorem SimpleGraph.exists_equiv_adj_iff_refineColoring_eq
+theorem Cslib.ForMathlib.SimpleGraph.exists_equiv_adj_iff_refineColoring_eq
     {G : SimpleGraph V} [G.LocallyFinite] {H : SimpleGraph W} [H.LocallyFinite]
     {χ : V → β} {ψ : W → β} {v : V} {w : W} :
     (∃ f : V ≃ W, ∀ c, (c = v ↔ f c = w) ∧ (G.Adj v c ↔ H.Adj w (f c)) ∧ χ c = ψ (f c)) ↔
@@ -166,7 +169,7 @@ theorem SimpleGraph.exists_equiv_adj_iff_refineColoring_eq
     have hv : f v = w := (hf v).1.1 rfl
     have hχv : χ v = ψ w := hv ▸ (hf v).2.2
     have huniv : (Finset.univ : Finset V).val.map χ = (Finset.univ : Finset W).val.map ψ :=
-      Equiv.exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).2.2).symm⟩
+      exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).2.2).symm⟩
     have hnbhd : H.neighborFinset w = (G.neighborFinset v).map f.toEmbedding := by
       ext d
       obtain ⟨c, rfl⟩ := f.surjective d
@@ -197,7 +200,7 @@ theorem SimpleGraph.exists_equiv_adj_iff_refineColoring_eq
       · rw [hG01, hH01, hnx]
       · rw [hG10, hH10, hχv]
       · rw [hG11, hH11]
-    obtain ⟨f, hf⟩ := Equiv.exists_apply_eq_iff_map_univ_eq.2 hlabel
+    obtain ⟨f, hf⟩ := exists_apply_eq_iff_map_univ_eq.2 hlabel
     refine ⟨f, fun c => ?_⟩
     simpa only [labelG, labelH, Prod.mk.injEq, decide_eq_decide] using (hf c).symm
 
@@ -278,6 +281,79 @@ private theorem partialIsoOn_graph_insert_iff {S : Set (Fin 2)} {a : Fin 2 → V
     · rw [hupd_a, hupd_b]
       exact ⟨iff_of_true rfl rfl, iff_of_false G.irrefl H.irrefl⟩
 
+/-- Taking the disjoint union with the same simple graph `K` on `R` preserves Duplicator's
+infinite bijective `k`-pebble game strategy from `∅`. -/
+theorem bijPebbleWinsForever_sum_right {R : Type*} (K : SimpleGraph R) {k : ℕ}
+    {a₀ : Fin k → V} {b₀ : Fin k → W}
+    (hwin :
+      letI := G.structure
+      letI := H.structure
+      BijPebbleWinsForever Language.graph (k := k) ∅ a₀ b₀)
+    (a : Fin k → V ⊕ R) (b : Fin k → W ⊕ R) :
+    letI := (G ⊕g K).structure
+    letI := (H ⊕g K).structure
+    BijPebbleWinsForever Language.graph ∅ a b := by
+  let := (G ⊕g K).structure
+  let := (H ⊕g K).structure
+  let I (S : Set (Fin k)) (a : Fin k → V ⊕ R) (b : Fin k → W ⊕ R) : Prop :=
+    ∃ (T : Set (Fin k)) (a' : Fin k → V) (b' : Fin k → W),
+      {i ∈ S | (a i).isLeft} ⊆ T ∧
+      (letI := G.structure
+       letI := H.structure
+       BijPebbleWinsForever Language.graph T a' b') ∧
+      ∀ i ∈ S, match a i, b i with
+        | .inl x, .inl y => a' i = x ∧ b' i = y
+        | .inr r₁, .inr r₂ => r₁ = r₂
+        | _, _ => False
+  refine IsGenPebbleBackAndForth.genPebbleWinsForever (I := I) ⟨fun {S a b} hI => ?_,
+    fun {S a b} hI j => ?_⟩ ⟨∅, a₀, b₀, by simp, hwin, fun _ hi => hi.elim⟩
+  · obtain ⟨T, a', b', hsub, hw, hmatch⟩ := hI
+    have hp := by
+      let := G.structure
+      let := H.structure
+      exact partialIsoOn_graph_iff.1 ((hw.genPebbleWins 0).partialIsoOn)
+    refine partialIsoOn_graph_iff.2 fun i hi j hj => ?_
+    have hmi := hmatch i hi
+    have hmj := hmatch j hj
+    cases hai : a i <;> cases hbi : b i <;> rw [hai, hbi] at hmi <;> try exact False.elim hmi
+    all_goals cases haj : a j <;> cases hbj : b j <;> rw [haj, hbj] at hmj <;>
+      try exact False.elim hmj
+    · rcases hmi with ⟨rfl, rfl⟩
+      rcases hmj with ⟨rfl, rfl⟩
+      have hij := hp i (hsub ⟨hi, by simp [hai]⟩) j (hsub ⟨hj, by simp [haj]⟩)
+      exact ⟨by simpa only [Sum.inl.injEq] using hij.1,
+        by simpa only [sum_adj_inl] using hij.2⟩
+    · exact ⟨by simp, by simp [SimpleGraph.sum_adj]⟩
+    · exact ⟨by simp, by simp [SimpleGraph.sum_adj]⟩
+    · exact ⟨by simp [hmi, hmj], by simp [hmi, hmj]⟩
+  · obtain ⟨T, a', b', hsub, hw, hmatch⟩ := hI
+    let := G.structure
+    let := H.structure
+    obtain ⟨J, hJ, hJS⟩ := genPebbleWinsForever_iff_exists_isGenPebbleBackAndForth.1 hw
+    obtain ⟨f, hf⟩ := hJ.step hJS j
+    refine ⟨f.sumCongr (Equiv.refl R), fun c => ?_⟩
+    cases c with
+    | inl x =>
+      refine ⟨insert j T, Function.update a' j x, Function.update b' j (f x), fun i hi => ?_,
+        hJ.genPebbleWinsForever (hf x), fun i hi => ?_⟩
+      · rcases eq_or_ne i j with rfl | hij
+        · exact Set.mem_insert _ _
+        · exact Set.mem_insert_of_mem _ (hsub ⟨Set.mem_of_mem_insert_of_ne hi.1 hij, by
+            simpa [hij] using hi.2⟩)
+      · rcases eq_or_ne i j with rfl | hij
+        · simp
+        · simp only [Function.update_of_ne hij]
+          exact hmatch i (Set.mem_of_mem_insert_of_ne hi hij)
+    | inr r =>
+      refine ⟨T, a', b', fun i hi => ?_, hw, fun i hi => ?_⟩
+      · rcases eq_or_ne i j with rfl | hij
+        · simp at hi
+        · exact hsub ⟨Set.mem_of_mem_insert_of_ne hi.1 hij, by simpa [hij] using hi.2⟩
+      · rcases eq_or_ne i j with rfl | hij
+        · simp
+        · simp only [Function.update_of_ne hij]
+          exact hmatch i (Set.mem_of_mem_insert_of_ne hi hij)
+
 /-! ### Bijective `2`-pebble game and color refinement -/
 
 variable [Fintype V] [Fintype W] [G.LocallyFinite] [H.LocallyFinite]
@@ -329,7 +405,7 @@ theorem bijPebbleWins_graph_iff (m : ℕ) (S : Set (Fin 2)) (a : Fin 2 → V) (b
       by_cases hpS : p + 1 ∈ S
       · simp only [hpS, forall_const]
         rw [refinementColoring_succ, refinementColoring_succ, colorHistogram_eq, colorHistogram_eq]
-        refine Iff.trans ?_ exists_equiv_adj_iff_refineColoring_eq
+        refine Iff.trans ?_ Cslib.ForMathlib.SimpleGraph.exists_equiv_adj_iff_refineColoring_eq
         constructor
         · rintro ⟨f, hf⟩
           refine ⟨f, fun c => ⟨(hf c).1.1, (hf c).1.2, ?_⟩⟩
@@ -338,7 +414,7 @@ theorem bijPebbleWins_graph_iff (m : ℕ) (S : Set (Fin 2)) (a : Fin 2 → V) (b
         · rintro ⟨f, hf⟩
           have hhist : G.colorHistogram (fun _ => ()) m = H.colorHistogram (fun _ => ()) m := by
             rw [colorHistogram_eq, colorHistogram_eq]
-            exact Equiv.exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).2.2).symm⟩
+            exact exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).2.2).symm⟩
           have hcol_q : G.refinementColoring (fun _ => ()) m (a (p + 1)) =
               H.refinementColoring (fun _ => ()) m (b (p + 1)) := by
             have hca := (hf (a (p + 1))).2.2
@@ -362,11 +438,11 @@ theorem bijPebbleWins_graph_iff (m : ℕ) (S : Set (Fin 2)) (a : Fin 2 → V) (b
         constructor
         · rintro ⟨f, hf⟩
           rw [colorHistogram_eq, colorHistogram_eq]
-          exact Equiv.exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).1).symm⟩
+          exact exists_apply_eq_iff_map_univ_eq.1 ⟨f, fun c => ((hf c).1).symm⟩
         · intro hhist
           have hmap := hhist
           rw [colorHistogram_eq, colorHistogram_eq] at hmap
-          obtain ⟨f, hf⟩ := Equiv.exists_apply_eq_iff_map_univ_eq.2 hmap
+          obtain ⟨f, hf⟩ := exists_apply_eq_iff_map_univ_eq.2 hmap
           exact ⟨f, fun c => ⟨(hf c).symm, fun k hk => colorHistogram_eq_of_le hk.le hhist⟩⟩
     simp only [hmove]
     constructor

@@ -24,6 +24,7 @@ import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Foundations.Data.ZMod.Basic
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.StatisticalDistance.Product
@@ -51,6 +52,7 @@ trapdoor signing, the random oracle model (ROM/QROM), or EUF-CMA signature secur
   `Cslib.Crypto.Falcon.falconVerificationMatrix`, `Cslib.Crypto.Falcon.falconPairVec`: the
   structured `[1 | h]` verification matrix and flattened signature vector `(s₁, s₂)`.
 * `Cslib.Crypto.Falcon.FalconFamily`, `Cslib.Crypto.Falcon.FalconFamily.toSISParams`,
+  `Cslib.Crypto.Falcon.IsFalconParityEll2Solution`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyZeroGame`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyCollisionGame`,
   `Cslib.Crypto.Falcon.FalconFamily.falconParityEll2SISGame`: parameterized concrete games and
@@ -67,9 +69,11 @@ trapdoor signing, the random oracle model (ROM/QROM), or EUF-CMA signature secur
 * `Cslib.Crypto.Falcon.isCentered_of_two_mul_natAbs_lt`,
   `Cslib.Crypto.Falcon.isCentered_of_pairSquaredNorm_le`,
   `Cslib.Crypto.Falcon.verify_of_signingRelation_of_bound`,
-  `Cslib.Crypto.Falcon.not_isCentered_of_pairSquaredNorm_falcon1024`: exact centering threshold
-  `4 * B < q ^ 2` separating Falcon-512 from Falcon-1024, and general relation-to-verification
-  acceptance without a centering guard.
+  `Cslib.Crypto.Falcon.not_isCentered_of_pairSquaredNorm_falcon1024`,
+  `Cslib.Crypto.Falcon.reduce_eq_iff_of_isCentered`,
+  `Cslib.Crypto.Falcon.isCentered_of_verify`: exact centering threshold `4 * B < q ^ 2`
+  separating Falcon-512 from Falcon-1024, general relation-to-verification acceptance without a
+  centering guard, and mod-`q` injectivity on centered signatures.
 * `Cslib.Crypto.Falcon.isCentered_of_referenceCoefficientRange`,
   `Cslib.Crypto.Falcon.compressedBitLength_ge_nine_mul`,
   `Cslib.Crypto.Falcon.compressedBitLength_le_of_referenceCoefficientRange`,
@@ -84,31 +88,38 @@ trapdoor signing, the random oracle model (ROM/QROM), or EUF-CMA signature secur
   `Cslib.Crypto.Falcon.eval_baseSampler_gt`: `k`-sample Bernoulli closeness, early-stop
   probability, and concrete `BaseSampler` tail bounds.
 * `Cslib.Crypto.Falcon.isEll2Solution_falconVerificationMatrix_of_verify_zero`,
+  `Cslib.Crypto.Falcon.FalconFamily.sqrt_squaredNormBound_le_toSISParams_beta`,
+  `Cslib.Crypto.Falcon.FalconFamily.isEll2Solution_toSISParams_of_verify_zero`,
   `Cslib.Crypto.Falcon.isEll2Solution_falconVerificationMatrix_of_verify_collision`,
+  `Cslib.Crypto.Falcon.isFalconParityEll2Solution_iff_of_lt_q`,
+  `Cslib.Crypto.Falcon.isFalconParityEll2Solution_of_verify_zero`,
+  `Cslib.Crypto.Falcon.isFalconParityEll2Solution_of_verify_collision`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyZero_control_of_ell2SIS`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyCollision_control_of_ell2SIS`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyZeroSecure_of_ell2SISControlWithin`,
   `Cslib.Crypto.Falcon.FalconFamily.falconVerifyCollisionSecure_of_ell2SISControlWithin`: concrete
   finite-control reductions with explicit `ControlTime.ControlProfile` overhead constants and
-  asymptotic uniform-PPT recovery.
+  asymptotic uniform-PPT recovery over scaling parameter schedules.
 * `Cslib.Crypto.Falcon.isPPT_falconQBasisZeroSolver`,
   `Cslib.Crypto.Falcon.isPPT_falconUnitBasisZeroSolver`,
   `Cslib.Crypto.Falcon.isPPT_falconTrivialCollisionSolver`,
   `Cslib.Crypto.Falcon.isPPT_zeroTargetSampler`,
   `Cslib.Crypto.Falcon.not_falconVerifyZero_of_q_sq_le_bound`,
   `Cslib.Crypto.Falcon.not_falconVerifyZeroSecure_of_frequently_q_sq_le_bound`,
-  `Cslib.Crypto.Falcon.not_falconParityEll2SIS_of_q_le_beta`,
+  `Cslib.Crypto.Falcon.succProbability_falconParityEll2SIS_qBasisSolver_eq_zero`,
+  `Cslib.Crypto.Falcon.not_falconParityEll2SIS_of_normBall_le_beta`,
   `Cslib.Crypto.Falcon.not_falconVerifyZero_of_normBall_le_bound`,
   `Cslib.Crypto.Falcon.not_falconVerifyCollision_of_normBall_le_bound`,
-  `Cslib.Crypto.Falcon.not_falconVerifyZero_of_zeroSetup`: PPT certificates and breaks showing
-  parameter and setup hypotheses are load-bearing.
+  `Cslib.Crypto.Falcon.not_falconVerifyZero_of_zeroSetup`,
+  `Cslib.Crypto.Falcon.not_falconVerifyZeroSecure_const_uniform`: PPT certificates and breaks
+  showing parameter, scaling, and setup hypotheses are load-bearing.
 
 ## References
 
 * [P.-A. Fouque, J. Hoffstein, P. Kirchner, V. Lyubashevsky, T. Pornin, T. Prest,
   T. Ricosset, G. Seiler, W. Whyte, Z. Zhang, *FALCON: Fast-Fourier Lattice-Based Compact
-  Signatures over NTRU*][Falcon2020], Algorithms 10, 12, 14, 16, 17, Table 3.1, Table 3.3, and
-  Section 3.13.
+  Signatures over NTRU*][Falcon2020], Sections 2.2.1, 2.3.2, and 3.13, Algorithms 10, 12, 14,
+  16, 17, Table 3.1, and Table 3.3.
 -/
 
 public section
@@ -190,46 +201,45 @@ theorem not_isCentered_of_pairSquaredNorm_falcon1024 (h : Polynomial .falcon1024
       reconstructFirst .falcon1024 h (reduce .falcon1024 s₁) 0 ⟨0, by decide⟩ = -6144 := by
   intro s₁
   have hsum : (∑ i : Fin VerificationParams.falcon1024.n, (s₁ i).natAbs ^ 2) = 6145 ^ 2 := by
-    rw [Finset.sum_eq_single (⟨0, by decide⟩ : Fin VerificationParams.falcon1024.n)]
-    · simp [s₁]
-    · intro j _ hj
-      have hj0 : (j : ℕ) ≠ 0 := fun h0 => hj (Fin.ext h0)
-      simp [s₁, hj0]
-    · simp
+    rw [Finset.sum_eq_single (⟨0, by decide⟩ : Fin VerificationParams.falcon1024.n)
+      (fun j _ hj => by simp [s₁, Fin.ext_iff.not.mp hj]) (by simp)]
+    simp [s₁]
   have hnorm : pairSquaredNorm .falcon1024 s₁ 0 ≤
       VerificationParams.falcon1024.squaredNormBound := by
     change (∑ i, (s₁ i).natAbs ^ 2) + (∑ i, ((0 : IntegerPolynomial .falcon1024) i).natAbs ^ 2) ≤
       70265242
-    have hzero : (∑ i : Fin VerificationParams.falcon1024.n,
-        ((0 : IntegerPolynomial .falcon1024) i).natAbs ^ 2) = 0 := by simp
-    rw [hsum, hzero]
-    norm_num
-  have hnot : ¬ IsCentered .falcon1024 s₁ := by
-    intro hc
-    have h0 := hc ⟨0, by decide⟩
-    have hval : ((6145 : ℤ) : ZMod 12289).valMinAbs = -6144 := by decide
-    change ((6145 : ℤ) : ZMod 12289).valMinAbs = 6145 at h0
-    rw [hval] at h0
-    omega
+    simp [hsum]
+  have hnot : ¬ IsCentered .falcon1024 s₁ := fun hc =>
+    absurd (hc ⟨0, by decide⟩) (by decide)
   have hrec : reconstructFirst .falcon1024 h (reduce .falcon1024 s₁) 0 ⟨0, by decide⟩ = -6144 := by
-    have reconstructFirst_zero (P : VerificationParams) (h' c' : Polynomial P) (i : Fin P.n) :
-        reconstructFirst P h' c' 0 i = (c'.coeffs i).valMinAbs := by
-      have hzero : (reduce P (0 : IntegerPolynomial P)).coeffs = 0 :=
+    have hrec0 : reconstructResidue .falcon1024 h (reduce .falcon1024 s₁) 0 =
+        reduce .falcon1024 s₁ := by
+      ext j
+      have hzero : (reduce .falcon1024 (0 : IntegerPolynomial .falcon1024)).coeffs = 0 :=
         funext fun _ => by simp [reduce]
-      have hrec0 : reconstructResidue P h' c' 0 = c' := by
-        ext j
-        rw [reconstructResidue, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, hzero,
-          zero_negacyclicMul, sub_zero]
-      dsimp only [reconstructFirst, SIS.liftCentered]
-      rw [hrec0]
-    rw [reconstructFirst_zero]
-    have hs0 : (reduce .falcon1024 s₁).coeffs ⟨0, by decide⟩ = ((6145 : ℤ) : ZMod 12289) := by
-      rw [reduce, Negacyclic.coeffs_ofCoeffs, Function.comp_apply,
-        show s₁ ⟨0, by decide⟩ = 6145 from by simp [s₁]]
-      rfl
-    rw [hs0]
+      rw [reconstructResidue, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, hzero,
+        zero_negacyclicMul, sub_zero]
+    rw [reconstructFirst, SIS.liftCentered, hrec0, reduce_coeffs]
     decide
   exact ⟨hnorm, hnot, hrec⟩
+
+/-- Centered integer polynomials are uniquely determined by their mod-`q` reduction `reduce P`. -/
+theorem reduce_eq_iff_of_isCentered {P : VerificationParams} {s s' : IntegerPolynomial P}
+    (hs : IsCentered P s) (hs' : IsCentered P s') :
+    reduce P s = reduce P s' ↔ s = s' := by
+  refine ⟨fun h => funext fun i => ?_, congrArg (reduce P)⟩
+  have hi : (s i : ZMod P.q) = (s' i : ZMod P.q) := by
+    simpa only [reduce_coeffs] using congrFun (congrArg Negacyclic.coeffs h) i
+  rw [← hs i, ← hs' i, hi]
+
+/-- Whenever `4 * P.squaredNormBound < P.q ^ 2` (such as `VerificationParams.falcon512`), any
+accepted signature `verify P h c s₂ = true` already has `IsCentered P s₂`. -/
+theorem isCentered_of_verify {P : VerificationParams} (hq : 4 * P.squaredNormBound < P.q ^ 2)
+    {h c : Polynomial P} {s₂ : IntegerPolynomial P} (hv : verify P h c s₂ = true) :
+    IsCentered P s₂ := by
+  have hsymm : pairSquaredNorm P s₂ (reconstructFirst P h c s₂) ≤ P.squaredNormBound := by
+    simpa only [pairSquaredNorm, Nat.add_comm] using (verify_eq_true_iff P h c s₂).mp hv
+  exact isCentered_of_pairSquaredNorm_le hq hsymm
 
 /-- Whenever `4095 ≤ P.q`, every polynomial in `ReferenceCoefficientRange` is centered modulo
 `P.q`. -/
@@ -319,23 +329,16 @@ theorem closeTo_berExpThresholdCoin {t₁ t₂ : BerExpThreshold} {δ : ℕ}
     (hδ : Int.natAbs ((t₁.val : ℤ) - t₂.val) ≤ δ) :
     CloseTo (ProbComp.eval (berExpThresholdCoin t₁)) (ProbComp.eval (berExpThresholdCoin t₂))
       (berExpError 1 δ) := by
-  rw [Game.closeTo_iff_advantage_le, Game.advantage, NNReal.nnDist_eq, Game.succProbability,
-    Game.succProbability]
-  have hp1 : ProbComp.eval (berExpThresholdCoin t₁) true = (t₁.val : ℝ≥0∞) / 2 ^ 64 :=
-    eval_berExpThresholdCoin_true t₁
-  have hp2 : ProbComp.eval (berExpThresholdCoin t₂) true = (t₂.val : ℝ≥0∞) / 2 ^ 64 :=
-    eval_berExpThresholdCoin_true t₂
-  rw [hp1, hp2]
-  ennreal_to_nnreal [berExpError]
-  have hsub1 : (t₁.val : ℝ≥0) - t₂.val ≤ δ := by
-    rw [tsub_le_iff_right]
-    exact_mod_cast (by omega : t₁.val ≤ δ + t₂.val)
-  have hsub2 : (t₂.val : ℝ≥0) - t₁.val ≤ δ := by
-    rw [tsub_le_iff_right]
-    exact_mod_cast (by omega : t₂.val ≤ δ + t₁.val)
-  rw [max_le_iff, one_mul, ← tsub_div, ← tsub_div]
-  exact ⟨div_le_div_of_nonneg_right hsub1 (by positivity),
-    div_le_div_of_nonneg_right hsub2 (by positivity)⟩
+  rw [Game.closeTo_iff_advantage_le, ← NNReal.coe_le_coe, Game.coe_advantage,
+    Game.coe_succProbability, Game.coe_succProbability,
+    eval_berExpThresholdCoin_true, eval_berExpThresholdCoin_true, berExpError]
+  push_cast
+  rw [one_mul, ← sub_div, abs_div, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2 ^ 64)]
+  refine div_le_div_of_nonneg_right ?_ (by norm_num)
+  have habs : |(t₁.val : ℤ) - t₂.val| ≤ δ := by
+    rw [Int.abs_eq_natAbs]
+    exact_mod_cast hδ
+  exact_mod_cast habs
 
 /-- Closeness across `k` independent threshold coin tuples when each index `i` drifts by at most
 `δ` ULPs. -/
@@ -375,56 +378,33 @@ theorem berExpLazy_threshold_indistinguishableWithin (k δ : ℕ)
 /-- Exact first-byte early-stop probability of `berExpLazyCoin`: `255 / 256` of draws finish after
 reading a single random byte (`bytesRead = 1`). -/
 theorem eval_berExpLazyCoin_bytesRead_eq_one (threshold : BerExpThreshold) :
-    ((ProbComp.eval (berExpLazyCoin threshold)).map
-        fun r => decide (r.bytesRead = 1)) true = (255 : ENNReal) / 2 ^ 8 := by
-  have hdisj : ∀ r ∈ (ProbComp.eval (berExpLazyCoin threshold)).support,
-      decide (r.bytesRead = 1) = !decide (1 < r.bytesRead) := by
-    intro r hr
-    have hge := (mem_support_berExpLazyCoin_bytesRead hr).1
-    cases eq_or_lt_of_le hge with
-    | inl h => simp [← h]
-    | inr h => simp [h, Nat.ne_of_gt h]
+    Pr[(fun r => decide (r.bytesRead = 1)) <$> berExpLazyCoin threshold] = 255 / 2 ^ 8 := by
   have hmap : (ProbComp.eval (berExpLazyCoin threshold)).map (fun r => decide (r.bytesRead = 1)) =
       ((ProbComp.eval (berExpLazyCoin threshold)).map
         (fun r => decide (1 < r.bytesRead))).map Bool.not := by
     rw [PMF.map_comp]
-    ext b
-    simp only [PMF.map_apply, Function.comp_apply]
-    refine tsum_congr fun r => ?_
-    by_cases hr : r ∈ (ProbComp.eval (berExpLazyCoin threshold)).support
-    · rw [hdisj r hr]
-    · have hr0 : ProbComp.eval (berExpLazyCoin threshold) r = 0 :=
-        not_not.mp ((PMF.mem_support_iff _ r).not.mp hr)
-      simp [hr0]
-  have hsum : ((ProbComp.eval (berExpLazyCoin threshold)).map
-        (fun r => decide (1 < r.bytesRead))) true +
-      ((ProbComp.eval (berExpLazyCoin threshold)).map
-        (fun r => decide (1 < r.bytesRead))) false = 1 :=
-    PMF.apply_true_add_apply_false _
-  rw [eval_berExpLazyCoin_bytesRead_gt_one] at hsum
-  have hfalse : ((ProbComp.eval (berExpLazyCoin threshold)).map
-        (fun r => decide (1 < r.bytesRead))) false = (255 : ENNReal) / 2 ^ 8 := by
-    ennreal_to_nnreal at hsum ⊢
-    have hsub : (((ProbComp.eval (berExpLazyCoin threshold)).map
-        (fun r => decide (1 < r.bytesRead))) false).toNNReal = 1 - 1 / (2 ^ 8 : ℝ≥0) :=
-      eq_tsub_of_add_eq (by simpa [add_comm] using hsum)
-    have hsub2 : (1 : ℝ≥0) - 1 / 2 ^ 8 = 255 / 2 ^ 8 := (eq_tsub_of_add_eq (by norm_num)).symm
-    exact hsub.trans hsub2
-  simpa [hmap, Bool.not_eq_true'] using hfalse
+    refine PMF.map_congr_on_support _ _ _ fun r hr => ?_
+    have hge := (mem_support_berExpLazyCoin_bytesRead hr).1
+    cases eq_or_lt_of_le hge with
+    | inl h => simp [← h]
+    | inr h => simp [h, Nat.ne_of_gt h]
+  have hgt := eval_berExpLazyCoin_bytesRead_gt_one threshold
+  rw [ProbComp.eval_map] at hgt ⊢
+  rw [hmap, ← Game.coe_succProbability, Game.succProbability_not, Game.coe_failProbability,
+    PMF.toReal_false_eq_one_sub, hgt]
+  norm_num
 
 /-- Exact `BaseSampler` tail probability above any threshold index `i : Fin 18`:
 `Pr[i < z] = baseSamplerReverseCumulativeThreshold i / 2 ^ 72`. -/
 theorem eval_baseSampler_gt (i : Fin 18) :
-    ((ProbComp.eval baseSampler).map fun z => decide (i.val < z.val)) true =
-      (baseSamplerReverseCumulativeThreshold i : ENNReal) / 2 ^ 72 := by
-  rw [PMF.map_apply, tsum_fintype]
-  trans (∑ z : BaseSamplerOutput,
-      if i.val < z.val then ProbComp.eval baseSampler z else 0)
-  · refine Finset.sum_congr rfl fun z _ => ?_
-    by_cases hz : i.val < z.val <;> simp [hz, eq_comm]
-  · rw [← Finset.sum_filter]
-    simp_rw [eval_baseSampler, ENNReal.div_eq_inv_mul]
-    rw [← Finset.mul_sum, ← Nat.cast_sum, baseSampler_reverseCumulativeThreshold_eq_sum]
+    Pr[(fun z => decide (i.val < z.val)) <$> baseSampler] =
+      (baseSamplerReverseCumulativeThreshold i : ℝ) / 2 ^ 72 := by
+  rw [ProbComp.eval_map, PMF.map_apply, tsum_fintype,
+    ENNReal.toReal_sum fun _ _ => by split_ifs <;> simp [PMF.apply_ne_top]]
+  simp_rw [apply_ite ENNReal.toReal, ENNReal.toReal_zero, eq_comm (a := true), decide_eq_true_eq]
+  rw [← Finset.sum_filter]
+  simp_rw [eval_baseSampler]
+  rw [← Finset.sum_div, ← Nat.cast_sum, baseSampler_reverseCumulativeThreshold_eq_sum]
 
 end SamplingBounds
 
@@ -586,9 +566,12 @@ private theorem sum_sq_sub_le {ι : Type*} [Fintype ι] (u v : ι → ℝ) :
 
 /-- **Shared-point collision to `[1 | h]` `ℓ₂`-SIS.** Two distinct valid signatures `s₂ ≠ s₂'` for
 the same target `c` yield a nonzero `ℓ₂`-SIS solution for `falconVerificationMatrix P h` of norm at
-most `2 * √P.squaredNormBound`. Notice `2 * √B < q` holds for Falcon-512 (`2 * √34034726 < 12289`),
-whereas for Falcon-1024 (`2 * √70265242 > 12289`), any `β` with `2 * √B ≤ β` falls inside the
-trivial `q ≤ β` regime (`not_falconParityEll2SIS_of_q_le_beta`). -/
+most `2 * √P.squaredNormBound`. When `reduce P s₂ ≠ reduce P s₂'` (which holds for all centered
+signatures, for reference-compressed signatures whenever `4095 ≤ P.q` by
+`isCentered_of_referenceCoefficientRange`, and whenever `4 * P.squaredNormBound < P.q ^ 2`),
+this difference is also nonzero modulo `P.q` (`isFalconParityEll2Solution_of_verify_collision`),
+excluding trivial `q · e₀` multiples even when `P.q < 2 * √P.squaredNormBound` as in
+`VerificationParams.falcon1024`. -/
 theorem isEll2Solution_falconVerificationMatrix_of_verify_collision {P : VerificationParams}
     {h c : Polynomial P} {s₂ s₂' : IntegerPolynomial P} (hne : s₂ ≠ s₂')
     (hv : verify P h c s₂ = true) (hv' : verify P h c s₂' = true) :
@@ -635,6 +618,85 @@ theorem isEll2Solution_falconVerificationMatrix_of_verify_collision {P : Verific
     simpa only [Real.norm_eq_abs, sq_abs] using hsum
   · exact (falconVerificationMatrix_mulVec_eq_zero_iff P h _ _).mpr hrel
 
+/-- `z` is a non-`q`-trivial `[1 | h]` NTRU-SIS solution for `falconVerificationMatrix P h` at
+Euclidean bound `β` ([Falcon2020], Sections 2.2.1 and 2.3.2): `z ≢ 0 (mod P.q)`
+(`(Int.cast ∘ z : Fin (2 * P.n) → ZMod P.q) ≠ 0`), `‖z‖₂ ≤ β`, and
+`falconVerificationMatrix P h *ᵥ (Int.cast ∘ z) = 0`. Excluding `q`-multiples `q · ℤ^{2n}` matches
+R-SIS over `Polynomial P`, coincides with `SIS.IsEll2Solution` whenever `β < P.q`
+(`isFalconParityEll2Solution_iff_of_lt_q`), and prevents trivial `q · e₀` collapse when
+`P.q < 2 * √P.squaredNormBound` as on `VerificationParams.falcon1024`. -/
+@[expose] def IsFalconParityEll2Solution (P : VerificationParams) (h : Polynomial P) (β : ℝ)
+    (z : Fin (2 * P.n) → ℤ) : Prop :=
+  (Int.cast ∘ z : Fin (2 * P.n) → ZMod P.q) ≠ 0 ∧
+    SIS.IsEll2Solution (falconVerificationMatrix P h) β z
+
+/-- Increasing the Euclidean norm bound preserves `IsFalconParityEll2Solution`. -/
+theorem IsFalconParityEll2Solution.mono {P : VerificationParams} {h : Polynomial P}
+    {β β' : ℝ} {z : Fin (2 * P.n) → ℤ}
+    (hz : IsFalconParityEll2Solution P h β z) (hβ : β ≤ β') :
+    IsFalconParityEll2Solution P h β' z :=
+  ⟨hz.1, hz.2.mono hβ⟩
+
+/-- Below the modulus (`β < P.q`), `IsFalconParityEll2Solution` is equivalent to
+`SIS.IsEll2Solution` because no nonzero coordinate with `|z i| < P.q` can vanish modulo `P.q`. -/
+theorem isFalconParityEll2Solution_iff_of_lt_q {P : VerificationParams} {h : Polynomial P}
+    {β : ℝ} (hβq : β < (P.q : ℝ)) (z : Fin (2 * P.n) → ℤ) :
+    IsFalconParityEll2Solution P h β z ↔
+      SIS.IsEll2Solution (falconVerificationMatrix P h) β z := by
+  refine ⟨And.right, fun hz => ⟨?_, hz⟩⟩
+  obtain ⟨i, hi⟩ : ∃ i : Fin (2 * P.n), z i ≠ 0 := Function.ne_iff.mp hz.1
+  have habs : ((z i).natAbs : ℝ) < (P.q : ℝ) := by
+    have hcoord : ((z i).natAbs : ℝ) = ‖(z i : ℝ)‖ := by
+      rw [Real.norm_eq_abs, ← Int.cast_abs, Int.abs_eq_natAbs, Int.cast_natCast]
+    exact (hcoord.le.trans ((PiLp.norm_apply_le
+      (WithLp.toLp 2 fun j => (z j : ℝ)) i).trans hz.2.1)).trans_lt hβq
+  have hlt : (z i).natAbs < P.q := Nat.cast_lt.mp habs
+  intro hzero
+  obtain ⟨k, hk⟩ := (ZMod.intCast_zmod_eq_zero_iff_dvd (z i) P.q).mp (congrFun hzero i)
+  have hmul : (z i).natAbs = P.q * k.natAbs := by
+    rw [hk, Int.natAbs_mul, Int.natAbs_natCast]
+  have hkne : k ≠ 0 := fun hk0 => hi (by simp [hk, hk0])
+  have hge : P.q ≤ (z i).natAbs := by
+    rw [hmul]
+    exact Nat.le_mul_of_pos_right P.q (Int.natAbs_pos.mpr hkne)
+  omega
+
+/-- **Zero-point verification to non-`q`-trivial `[1 | h]` `ℓ₂`-SIS.** Whenever
+`P.squaredNormBound < P.q ^ 2` (which holds for both `VerificationParams.falcon512` and
+`VerificationParams.falcon1024`), any nonzero accepted signature `s₂` at target `0` yields a
+non-`q`-trivial `ℓ₂`-SIS solution for `falconVerificationMatrix P h` of norm at most
+`√P.squaredNormBound`. -/
+theorem isFalconParityEll2Solution_of_verify_zero
+    {P : VerificationParams} (hq : P.squaredNormBound < P.q ^ 2)
+    {h : Polynomial P} {s₂ : IntegerPolynomial P} (hs₂ : s₂ ≠ 0)
+    (hv : verify P h 0 s₂ = true) :
+    IsFalconParityEll2Solution P h (Real.sqrt P.squaredNormBound)
+      (falconPairVec P (reconstructFirst P h 0 s₂) s₂) := by
+  have hsqrt : Real.sqrt P.squaredNormBound < (P.q : ℝ) := by
+    rw [← Real.sqrt_sq (Nat.cast_nonneg P.q)]
+    exact Real.sqrt_lt_sqrt (Nat.cast_nonneg _) (by exact_mod_cast hq)
+  exact (isFalconParityEll2Solution_iff_of_lt_q hsqrt _).mpr
+    (isEll2Solution_falconVerificationMatrix_of_verify_zero hs₂ hv)
+
+/-- **Shared-point mod-`q`-distinct collision to non-`q`-trivial `[1 | h]` `ℓ₂`-SIS.** Any two
+valid signatures `s₂, s₂'` for the same target `c` with `reduce P s₂ ≠ reduce P s₂'` yield a
+non-`q`-trivial `ℓ₂`-SIS solution for `falconVerificationMatrix P h` of norm at most
+`2 * √P.squaredNormBound` (without requiring `4 * P.squaredNormBound < P.q ^ 2`). -/
+theorem isFalconParityEll2Solution_of_verify_collision
+    {P : VerificationParams} {h c : Polynomial P} {s₂ s₂' : IntegerPolynomial P}
+    (hmod : reduce P s₂ ≠ reduce P s₂')
+    (hv : verify P h c s₂ = true) (hv' : verify P h c s₂' = true) :
+    IsFalconParityEll2Solution P h (2 * Real.sqrt P.squaredNormBound)
+      (falconPairVec P (reconstructFirst P h c s₂ - reconstructFirst P h c s₂') (s₂ - s₂')) := by
+  refine ⟨fun hzero => hmod ?_,
+    isEll2Solution_falconVerificationMatrix_of_verify_collision
+      (fun heq => hmod (congrArg (reduce P) heq)) hv hv'⟩
+  ext i
+  have hi := congrFun hzero (finProdFinEquiv ((1 : Fin 2), i))
+  simpa only [Function.comp_apply, falconPairVec, flattenPolyVec_apply, Matrix.cons_val_one,
+    Matrix.cons_val_zero, Pi.sub_apply, Int.cast_sub, Pi.zero_apply, sub_eq_zero,
+    reduce_coeffs] using hi
+
 /-- Uniform family of Falcon parameter sets indexed by the security parameter `κ`, with positive
 ring dimensions and uniform polynomial-time computable dimension and modulus. -/
 structure FalconFamily where
@@ -651,15 +713,58 @@ namespace FalconFamily
 
 attribute [local fun_prop] FalconFamily.n_poly FalconFamily.q_poly
 
-/-- Project a `FalconFamily` to `SISParams` with `m κ = 2 * (F.params κ).n` and
-`β κ = (F.params κ).squaredNormBound`, reusing `SISParams.Input`, `SISParams.encInput`,
-`SISParams.Solver`, and `SISParams.Solver.IsPPT`. -/
+/-- Project a `FalconFamily` to `SISParams` with `m κ = 2 * (F.params κ).n` and unsquared ceiling
+Euclidean norm bound
+`β κ = if B = 0 then 0 else (B - 1).sqrt + 1` where `B = (F.params κ).squaredNormBound`
+(`⌈√⌊β²⌋⌉`, the least natural number satisfying `√B ≤ (β κ : ℝ)`), reusing `SISParams.Input`,
+`SISParams.encInput`, `SISParams.Solver`, and `SISParams.Solver.IsPPT`.
+
+Note that `SISParams.β` is unsquared (`ℓ_∞` in `SIS` and `sisConcreteGame`, Euclidean `ℓ₂` in
+`SISEll2`): setting `β κ = ⌈√B⌉` ensures every zero-point verified signature satisfies
+`‖z‖₂ ≤ √B ≤ (F.toSISParams.β κ : ℝ)` (`isEll2Solution_toSISParams_of_verify_zero`) while
+remaining strictly below `q` on standard Falcon parameters (`5834 < 12289` on Falcon-512 and
+`8383 < 12289` on Falcon-1024). Signature collisions have Euclidean norm up to `2 * √B`, and
+`SIS`/`SISEll2` sample uniform matrices over `ZMod q`, whereas `falconParityEll2SISGame` uses the
+structured `[1 | h]` NTRU matrix `falconVerificationMatrix` with its own real norm parameter
+`β : ℕ → ℝ`. -/
 abbrev toSISParams (F : FalconFamily) : SISParams where
   n κ := (F.params κ).n
   m κ := 2 * (F.params κ).n
   q κ := (F.params κ).q
-  β κ := (F.params κ).squaredNormBound
+  β κ :=
+    let B := (F.params κ).squaredNormBound
+    if B = 0 then 0 else (B - 1).sqrt + 1
   hq _ := inferInstance
+
+/-- The real Euclidean norm bound `√(F.params κ).squaredNormBound` is at most the integer ceiling
+bound `(F.toSISParams.β κ : ℝ)`. -/
+theorem sqrt_squaredNormBound_le_toSISParams_beta (F : FalconFamily) (κ : ℕ) :
+    Real.sqrt ((F.params κ).squaredNormBound : ℝ) ≤ (F.toSISParams.β κ : ℝ) := by
+  dsimp only [toSISParams]
+  set B := (F.params κ).squaredNormBound
+  by_cases hB : B = 0
+  · simp [hB]
+  · simp only [hB, ↓reduceIte]
+    rw [Real.sqrt_le_iff]
+    refine ⟨Nat.cast_nonneg _, ?_⟩
+    have hlt : B - 1 < ((B - 1).sqrt + 1) * ((B - 1).sqrt + 1) := Nat.lt_succ_sqrt (B - 1)
+    have hle : B ≤ ((B - 1).sqrt + 1) ^ 2 := by
+      rw [sq]
+      omega
+    exact_mod_cast hle
+
+/-- **Zero-point verification to `[1 | h]` `ℓ₂`-SIS at `F.toSISParams.β κ`.** Any nonzero accepted
+signature `s₂` at target `0` yields an `ℓ₂`-SIS solution for
+`falconVerificationMatrix (F.params κ) h` meeting the unsquared integer bound
+`(F.toSISParams.β κ : ℝ)`. -/
+theorem isEll2Solution_toSISParams_of_verify_zero
+    (F : FalconFamily) (κ : ℕ) {h : Polynomial (F.params κ)}
+    {s₂ : IntegerPolynomial (F.params κ)} (hs₂ : s₂ ≠ 0)
+    (hv : verify (F.params κ) h 0 s₂ = true) :
+    SIS.IsEll2Solution (falconVerificationMatrix (F.params κ) h) (F.toSISParams.β κ : ℝ)
+      (falconPairVec (F.params κ) (reconstructFirst (F.params κ) h 0 s₂) s₂) :=
+  (isEll2Solution_falconVerificationMatrix_of_verify_zero hs₂ hv).mono
+    (F.sqrt_squaredNormBound_le_toSISParams_beta κ)
 
 /-- Input `(κ, h)` to a zero-point Falcon verification adversary. -/
 structure KeyInput (F : FalconFamily) where
@@ -766,8 +871,12 @@ abbrev WithinFalconSISControl (F : FalconFamily) (_n : ℕ) (B : ControlProfile)
   (setup κ).bind fun h =>
     (ProbComp.eval (S κ h)).map fun s₂ => decide (s₂ ≠ 0 ∧ verify (F.params κ) h 0 s₂ = true)
 
-/-- Concrete game for finding two distinct accepted signatures `(s₂, s₂')` at shared target `c`
-sampled from `target κ h`. -/
+/-- Concrete game for finding two mod-`q`-distinct accepted signatures `(s₂, s₂')`
+(`reduce (F.params κ) s₂ ≠ reduce (F.params κ) s₂'`, excluding uncentered `± q` wrap-around
+aliases such as `6145 · e₀` vs `-6144 · e₀` on `VerificationParams.falcon1024` while coinciding
+with `s₂ ≠ s₂'` on centered signatures, reference-compressed signatures for `4095 ≤ q` by
+`isCentered_of_referenceCoefficientRange`, and whenever `4 * squaredNormBound < q ^ 2`) at shared
+target `c` sampled from `target κ h`. -/
 @[expose] noncomputable def falconVerifyCollisionGame (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     (target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ)))
@@ -776,26 +885,35 @@ sampled from `target κ h`. -/
     ProbComp.eval do
       let c ← target κ h
       let (s₂, s₂') ← S κ h c
-      pure (decide (s₂ ≠ s₂' ∧ verify (F.params κ) h c s₂ = true ∧
+      pure (decide (reduce (F.params κ) s₂ ≠ reduce (F.params κ) s₂' ∧
+        verify (F.params κ) h c s₂ = true ∧
         verify (F.params κ) h c s₂' = true))
 
 /-- Concrete `[1 | h]` NTRU-SIS game for `falconVerificationMatrix (F.params κ) h` at norm
-threshold `β κ`. -/
+threshold `β κ`, requiring a non-`q`-trivial solution
+`IsFalconParityEll2Solution (F.params κ) h (β κ) z` (`z ≢ 0 (mod q)`). -/
 @[expose] noncomputable def falconParityEll2SISGame (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ)
     (S : F.toSISParams.Solver) (κ : ℕ) : Game :=
   open Classical in
   (setup κ).bind fun h =>
-    let A := falconVerificationMatrix (F.params κ) h
-    (ProbComp.eval (S κ A)).map fun z => decide (SIS.IsEll2Solution A (β κ) z)
+    (ProbComp.eval (S κ (falconVerificationMatrix (F.params κ) h))).map fun z =>
+      decide (IsFalconParityEll2Solution (F.params κ) h (β κ) z)
 
-/-- Asymptotic security against uniform strict-PPT zero-point Falcon solvers. -/
+/-- Asymptotic security against uniform strict-PPT zero-point Falcon solvers over a scaling
+`FalconFamily` (requires `(F.params κ).q ^ (F.params κ).n → ∞` with negligible zero-key mass;
+refuted on constant parameter families with uniform public keys by
+`not_falconVerifyZeroSecure_const_uniform`, where concrete finite-control
+`falconVerifyZero_control_of_ell2SIS` applies instead). -/
 @[expose] def FalconVerifyZeroSecure (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) : Prop :=
   Game.Indistinguishable (falconVerifyZeroGame F setup) (fun _ _ => PMF.pure false)
     ZeroSolver.IsPPT
 
-/-- Asymptotic security against uniform strict-PPT shared-point Falcon collision solvers. -/
+/-- Asymptotic security against uniform strict-PPT shared-point Falcon collision solvers over a
+scaling `FalconFamily` (for fixed concrete parameter sets such as `VerificationParams.falcon512`
+and `VerificationParams.falcon1024`, use concrete finite-control
+`falconVerifyCollision_control_of_ell2SIS`). -/
 @[expose] def FalconVerifyCollisionSecure (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     (target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ))) : Prop :=
@@ -842,28 +960,24 @@ threshold `β κ`. -/
   pure (falconPairVec (F.params κ)
     (reconstructFirst (F.params κ) h c s₂ - reconstructFirst (F.params κ) h c s₂') (s₂ - s₂'))
 
-/-- Game-success domination for `falconZeroToEll2Solver`. -/
+/-- Game-success domination for `falconZeroToEll2Solver` when `squaredNormBound < q ^ 2` (sharp by
+`not_falconVerifyZero_of_q_sq_le_bound`). -/
 theorem succProbability_falconVerifyZero_le_ell2SIS (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ) (S : ZeroSolver F) (κ : ℕ)
+    (hq : (F.params κ).squaredNormBound < (F.params κ).q ^ 2)
     (hβ : Real.sqrt (F.params κ).squaredNormBound ≤ β κ) :
     Game.succProbability (falconVerifyZeroGame F setup S κ) ≤
       Game.succProbability (falconParityEll2SISGame F setup β (falconZeroToEll2Solver F S) κ) := by
   classical
-  refine Game.succProbability_mono ?_
-  rw [falconVerifyZeroGame, falconParityEll2SISGame, PMF.bind_apply, PMF.bind_apply]
-  refine tsum_le_tsum fun h => ?_
-  gcongr
-  simp only [falconZeroToEll2Solver, extractFalconKey_falconVerificationMatrix h,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
-  rw [PMF.map_apply, PMF.bind_apply]
-  simp only [PMF.pure_apply, mul_ite, mul_one, mul_zero]
-  refine tsum_le_tsum fun s₂ => ?_
-  by_cases hs : s₂ ≠ 0 ∧ verify (F.params κ) h 0 s₂ = true
-  · have hsol := (isEll2Solution_falconVerificationMatrix_of_verify_zero hs.1 hs.2).mono hβ
-    simp [hs, hsol]
-  · simp [hs]
+  refine Game.succProbability_mono <|
+    PMF.bind_apply_mono_on_support (setup κ) true fun h _ => ?_
+  simp only [falconZeroToEll2Solver, extractFalconKey_falconVerificationMatrix h, pmf_norm]
+  exact PMF.map_true_mono _ fun s₂ _ hs => by
+    simp only [decide_eq_true_eq] at hs ⊢
+    exact (isFalconParityEll2Solution_of_verify_zero hq hs.1 hs.2).mono hβ
 
-/-- Game-success domination for `falconCollisionToEll2Solver`. -/
+/-- Game-success domination for `falconCollisionToEll2Solver` (covering both
+`VerificationParams.falcon512` and `VerificationParams.falcon1024`). -/
 theorem succProbability_falconVerifyCollision_le_ell2SIS (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     (target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ)))
@@ -873,22 +987,16 @@ theorem succProbability_falconVerifyCollision_le_ell2SIS (F : FalconFamily)
       Game.succProbability
         (falconParityEll2SISGame F setup β (falconCollisionToEll2Solver F target S) κ) := by
   classical
-  refine Game.succProbability_mono ?_
-  rw [falconVerifyCollisionGame, falconParityEll2SISGame, PMF.bind_apply, PMF.bind_apply]
-  refine tsum_le_tsum fun h => ?_
-  gcongr
-  simp only [falconCollisionToEll2Solver, extractFalconKey_falconVerificationMatrix h,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
-  rw [PMF.bind_apply, PMF.bind_apply]
-  refine tsum_le_tsum fun c => ?_
-  gcongr
-  rw [PMF.bind_apply, PMF.bind_apply]
-  refine tsum_le_tsum fun p => ?_
-  simp only [PMF.pure_apply, mul_ite, mul_one, mul_zero]
-  by_cases hp : p.1 ≠ p.2 ∧ verify (F.params κ) h c p.1 = true ∧
+  refine Game.succProbability_mono <|
+    PMF.bind_apply_mono_on_support (setup κ) true fun h _ => ?_
+  simp only [falconCollisionToEll2Solver, extractFalconKey_falconVerificationMatrix h, pmf_norm]
+  refine PMF.bind_apply_mono_on_support _ true fun c _ =>
+    PMF.bind_apply_mono_on_support _ true fun p _ => ?_
+  by_cases hp : reduce (F.params κ) p.1 ≠ reduce (F.params κ) p.2 ∧
+      verify (F.params κ) h c p.1 = true ∧
       verify (F.params κ) h c p.2 = true
   · have hsol :=
-      (isEll2Solution_falconVerificationMatrix_of_verify_collision hp.1 hp.2.1 hp.2.2).mono hβ
+      (isFalconParityEll2Solution_of_verify_collision hp.1 hp.2.1 hp.2.2).mono hβ
     simp [hp, hsol]
   · simp [hp]
 
@@ -996,24 +1104,12 @@ private theorem cpt_extractKeyResidues {α : Type} {input : α ↪ List Bool}
     ComputableInPolyTime.unary_to_binary.comp hn
   realize_ppt [extractKeyResidues]
 
-private def padTakeMod (n q : ℕ) (xs : List ℕ) : List ℕ :=
-  ((xs ++ List.replicate n 0).take n).map fun r => r % q
-
 @[local fun_prop]
 private theorem cpt_zipSubInts {α : Type} {input : α ↪ List Bool}
     {a b : α → List ℤ} (ha : ComputableInPolyTime a input (encList encIntBin))
     (hb : ComputableInPolyTime b input (encList encIntBin)) :
     ComputableInPolyTime (fun x => zipSubInts (a x) (b x)) input (encList encIntBin) := by
   realize_ppt [zipSubInts]
-
-@[local fun_prop]
-private theorem cpt_padTakeMod {α : Type} {input : α ↪ List Bool}
-    {n q : α → ℕ} {xs : α → List ℕ} (hn : ComputableInPolyTime n input encUnary)
-    (hq : ComputableInPolyTime q input encNat)
-    (hxs : ComputableInPolyTime xs input (encList encNat)) :
-    ComputableInPolyTime (fun x => padTakeMod (n x) (q x) (xs x)) input (encList encNat) := by
-  have _ : ComputableInPolyTime n input encNat := ComputableInPolyTime.unary_to_binary.comp hn
-  realize_ppt [padTakeMod]
 
 @[local fun_prop]
 private theorem cpt_liftReconstructList {α : Type} {input : α ↪ List Bool}
@@ -1122,31 +1218,39 @@ theorem isPPT_falconZeroToEll2Solver (F : FalconFamily) {S : ZeroSolver F} (hS :
 
 /-- **Concrete finite-control zero-point verification from `[1 | h]` `ℓ₂`-SIS.** Fixed constants
 `(kGlue, sGlue, c, d)` transfer any `WithinFalconSISControl` upper bound `ε` on
-`falconParityEll2SISGame` to `WithinFalconZeroControl` at `wrapControlProfile kGlue sGlue c d B`. -/
+`falconParityEll2SISGame` to `WithinFalconZeroControl` at `wrapControlProfile kGlue sGlue c d B`
+whenever `squaredNormBound < q ^ 2` (satisfied by both `VerificationParams.falcon512` and
+`VerificationParams.falcon1024`, and sharp by `not_falconVerifyZero_of_q_sq_le_bound`). -/
 theorem falconVerifyZero_control_of_ell2SIS (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ)
     {ε : ℕ → ControlProfile → ℝ≥0}
     (hSIS : Game.SuccWithin (falconParityEll2SISGame F setup β) (WithinFalconSISControl F) ε)
+    (hq : ∀ κ, (F.params κ).squaredNormBound < (F.params κ).q ^ 2)
     (hβ : ∀ κ, Real.sqrt (F.params κ).squaredNormBound ≤ β κ) :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
       Game.SuccWithin (falconVerifyZeroGame F setup) (WithinFalconZeroControl F)
         (fun κ B => ε κ (wrapControlProfile kGlue sGlue c d B)) := by
   obtain ⟨kGlue, sGlue, c, d, hc, hd, hwithin⟩ := exists_falconZeroToEll2_controlProfile F
   refine ⟨kGlue, sGlue, c, d, hc, hd, fun κ B S hS => ?_⟩
-  exact (succProbability_falconVerifyZero_le_ell2SIS F setup β S κ (hβ κ)).trans
+  exact (succProbability_falconVerifyZero_le_ell2SIS F setup β S κ (hq κ) (hβ κ)).trans
     (hSIS κ (wrapControlProfile kGlue sGlue c d B) (falconZeroToEll2Solver F S) (hwithin κ B S hS))
 
 /-- **Asymptotic zero-point Falcon security from finite-control `[1 | h]` `ℓ₂`-SIS.** Recovers
-uniform strict-PPT `FalconVerifyZeroSecure` whenever `ε κ B` is negligible along every
-polynomially bounded step profile. -/
+uniform strict-PPT `FalconVerifyZeroSecure` over a scaling `FalconFamily` whenever `ε κ B` is
+negligible along every polynomially bounded step profile (for constant parameter families such as
+fixed `VerificationParams.falcon512` or `VerificationParams.falcon1024` under uniform keys, `hneg`
+and `FalconVerifyZeroSecure` are refuted by `not_falconVerifyZeroSecure_const_uniform`; use
+`falconVerifyZero_control_of_ell2SIS` for concrete finite-control bounds). -/
 theorem falconVerifyZeroSecure_of_ell2SISControlWithin (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ)
     {ε : ℕ → ControlProfile → ℝ≥0}
     (hSIS : Game.SuccWithin (falconParityEll2SISGame F setup β) (WithinFalconSISControl F) ε)
+    (hq : ∀ κ, (F.params κ).squaredNormBound < (F.params κ).q ^ 2)
     (hβ : ∀ κ, Real.sqrt (F.params κ).squaredNormBound ≤ β κ)
     (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun κ => ε κ B) :
     FalconVerifyZeroSecure F setup := by
-  obtain ⟨kGlue, sGlue, c, d, _, _, hzero⟩ := falconVerifyZero_control_of_ell2SIS F setup β hSIS hβ
+  obtain ⟨kGlue, sGlue, c, d, _, _, hzero⟩ :=
+    falconVerifyZero_control_of_ell2SIS F setup β hSIS hq hβ
   refine Game.SuccWithin.indistinguishable_pure_false
     (fun r => ∃ B : ControlProfile, PolynomiallyBounded B.profile ∧ r = fun _ => B)
     hzero ?_ ?_
@@ -1184,7 +1288,7 @@ private theorem cpt_falconCollisionPrep (F : FalconFamily) :
   have hraw : ComputableInPolyTime
       (fun p : F.toSISParams.Input × List ℕ =>
         (p.1.secParam, (polyResidues (extractFalconKey p.1.matrix).coeffs,
-          padTakeMod (F.params p.1.secParam).n (F.params p.1.secParam).q p.2)))
+          padResidues (F.params p.1.secParam).n (F.params p.1.secParam).q p.2)))
       (encProd F.toSISParams.encInput (encList encNat))
       (encProd encUnary (encProd (encList encNat) (encList encNat))) := by
     realize_ppt
@@ -1193,12 +1297,7 @@ private theorem cpt_falconCollisionPrep (F : FalconFamily) :
     ChallengeInput.words]
   congr 2
   congr 1
-  refine List.ext_getElem (by simp [padTakeMod, polyResidues]) fun i hi _ => ?_
-  simp only [padTakeMod, polyResidues, List.length_ofFn] at hi ⊢
-  rw [List.getElem_ofFn, ZMod.val_natCast, List.getElem_map, List.getElem_take]
-  by_cases hlt : i < p.2.length
-  · simp [List.getElem_append_left hlt, List.getD_eq_getElem?_getD, hlt]
-  · simp [List.getElem_append_right (Nat.le_of_not_lt hlt), List.getD_eq_getElem?_getD, hlt]
+  exact (padResidues_eq_polyResidues p.2).symm
 
 private theorem cpt_falconCollisionPost (F : FalconFamily) :
     ComputableInPolyTime
@@ -1246,16 +1345,15 @@ theorem exists_falconCollisionToEll2_controlProfile (F : FalconFamily)
       (Negacyclic.ofCoeffs fun i => ((polyResidues c.coeffs).getD i.val 0 :
         ZMod (F.params x.secParam).q)) = c := fun c => by
     ext i; simp [polyResidues, List.getD_eq_getElem?_getD]
-  simp only [falconCollisionToEll2Solver, ProbComp.eval_bind,
-    ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map, PMF.map_bind, Function.comp_def]
+  simp only [falconCollisionToEll2Solver, pmf_norm]
   refine PMF.bind_congr_on_support _ _ _ fun c _ => ?_
-  rw [hback c, PMF.map_comp]
+  rw [hback c]
   refine PMF.bind_congr_on_support _ _ _ fun p _ => ?_
   have hc : (fun i : Fin (F.params x.secParam).n =>
       ((polyResidues c.coeffs).getD i.val 0 : ZMod (F.params x.secParam).q)) = c.coeffs :=
     congrArg Negacyclic.coeffs (hback c)
   dsimp only [Function.comp_def]
-  rw [PMF.pure_map, hc, collisionPairBytes_eq]
+  rw [hc, collisionPairBytes_eq]
 
 /-- `falconCollisionToEll2Solver` is uniform strict PPT whenever `target` and `S` are uniform
 strict PPT. -/
@@ -1272,8 +1370,9 @@ theorem isPPT_falconCollisionToEll2Solver (F : FalconFamily)
 
 /-- **Concrete finite-control shared-point collision security from `[1 | h]` `ℓ₂`-SIS.** Fixed
 constants `(k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂)` transfer any `WithinFalconSISControl` bound `ε` on
-`falconParityEll2SISGame` to `WithinFalconCollisionControl` (with `2 * √B < q` holding for
-Falcon-512, whereas `2 * √B > q` at Falcon-1024). -/
+`falconParityEll2SISGame` to `WithinFalconCollisionControl`, covering both
+`VerificationParams.falcon512` (`2 * √B < q`) and `VerificationParams.falcon1024`
+(`q < 2 * √B < √(n * (q / 2) ^ 2 + 1)`) without `q · e₀` vacuity. -/
 theorem falconVerifyCollision_control_of_ell2SIS (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     {target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ))}
@@ -1292,8 +1391,10 @@ theorem falconVerifyCollision_control_of_ell2SIS (F : FalconFamily)
   exact (succProbability_falconVerifyCollision_le_ell2SIS F setup target β S κ (hβ κ)).trans
     (hSIS κ _ (falconCollisionToEll2Solver F target S) (hwithin κ B S hS))
 
-/-- **Asymptotic shared-point Falcon collision security from finite-control `[1 | h]` `ℓ₂`-SIS.**
--/
+/-- **Asymptotic shared-point Falcon collision security from finite-control `[1 | h]` `ℓ₂`-SIS**
+over a scaling `FalconFamily` (for fixed concrete parameter sets such as
+`VerificationParams.falcon512` and `VerificationParams.falcon1024`, use
+`falconVerifyCollision_control_of_ell2SIS`). -/
 theorem falconVerifyCollisionSecure_of_ell2SISControlWithin (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     {target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ))}
@@ -1326,28 +1427,29 @@ private theorem qBasisVec_ne_zero {q m : ℕ} (hq : q ≠ 0) (hm : 0 < m) :
     qBasisVec q m ≠ 0 := fun heq =>
   hq (by simpa [qBasisVec] using Int.natCast_eq_zero.mp (congrFun heq ⟨0, hm⟩))
 
+private theorem sum_sq_qBasisVec {q m : ℕ} (hm : 0 < m) :
+    (∑ i : Fin m, (qBasisVec q m i).natAbs ^ 2) = q ^ 2 := by
+  rw [Finset.sum_eq_single ⟨0, hm⟩ (fun j _ hj => by simp [qBasisVec, Fin.ext_iff.not.mp hj])
+    (by simp)]
+  simp [qBasisVec]
+
+/-- Whenever `P.q ^ 2 ≤ P.squaredNormBound`, the `q`-multiple basis vector `qBasisVec P.q P.n`
+passes `verify` at target `0` for every public key `h`. -/
 theorem verify_qBasisVec_eq_true {P : VerificationParams} (hqb : P.q ^ 2 ≤ P.squaredNormBound)
     (h : Polynomial P) : verify P h 0 (qBasisVec P.q P.n) = true := by
   have hred : reduce P (qBasisVec P.q P.n) = 0 := by
     ext i; simp [reduce, qBasisVec]
   have hrel : SigningRelation P h 0 0 (qBasisVec P.q P.n) := by
     rw [SigningRelation, hred]; ext i; simp [reduce]
-  have hcenter : IsCentered P (0 : IntegerPolynomial P) := fun i => by simp [ZMod.valMinAbs_zero]
   have hnorm : pairSquaredNorm P 0 (qBasisVec P.q P.n) ≤ P.squaredNormBound := by
     by_cases hn : 0 < P.n
-    · have hsum : (∑ i : Fin P.n, (qBasisVec P.q P.n i).natAbs ^ 2) = P.q ^ 2 := by
-        rw [Finset.sum_eq_single (⟨0, hn⟩ : Fin P.n)]
-        · simp [qBasisVec]
-        · intro j _ hj; simp [qBasisVec, Fin.ext_iff.not.mp hj]
-        · simp
-      simpa [pairSquaredNorm, hsum] using hqb
-    · have hzero : pairSquaredNorm P 0 (qBasisVec P.q P.n) = 0 := by
-        rw [pairSquaredNorm]
-        exact Nat.add_eq_zero_iff.mpr
+    · simpa [pairSquaredNorm, sum_sq_qBasisVec hn] using hqb
+    · have hzero : pairSquaredNorm P 0 (qBasisVec P.q P.n) = 0 :=
+        Nat.add_eq_zero_iff.mpr
           ⟨Finset.sum_eq_zero fun (i : Fin P.n) _ => absurd i.isLt (by omega),
             Finset.sum_eq_zero fun (i : Fin P.n) _ => absurd i.isLt (by omega)⟩
       rw [hzero]; exact Nat.zero_le _
-  exact verify_of_signingRelation P hrel hcenter hnorm
+  exact verify_of_signingRelation_of_bound hrel hnorm
 
 /-- Whenever `P.n * (P.q / 2) ^ 2 + 1 ≤ P.squaredNormBound`, `qBasisVec 1 P.n` passes
 `verify` for every key `h` and hash `c`. -/
@@ -1361,15 +1463,9 @@ theorem verify_unitBasisVec_eq_true {P : VerificationParams}
           Nat.pow_le_pow_left (ZMod.natAbs_valMinAbs_le _) 2
       _ = P.n * (P.q / 2) ^ 2 := by simp
   have hsec : (∑ i : Fin P.n, (qBasisVec 1 P.n i).natAbs ^ 2) ≤ 1 := by
-    calc (∑ i : Fin P.n, (qBasisVec 1 P.n i).natAbs ^ 2)
-        ≤ ∑ i : Fin P.n, (if (i : ℕ) = 0 then 1 else 0) :=
-          Finset.sum_le_sum fun i _ => by simp only [qBasisVec]; split_ifs <;> norm_num
-      _ ≤ 1 := by
-          by_cases hn : 0 < P.n
-          · rw [Finset.sum_eq_single (⟨0, hn⟩ : Fin P.n)] <;> simp +contextual [Fin.ext_iff]
-          · have h0 : (∑ i : Fin P.n, (if (i : ℕ) = 0 then 1 else 0)) = 0 :=
-              Finset.sum_eq_zero fun (i : Fin P.n) _ => absurd i.isLt (by omega)
-            omega
+    by_cases hn : 0 < P.n
+    · simp [sum_sq_qBasisVec hn]
+    · simp [Finset.sum_eq_zero fun (i : Fin P.n) _ => absurd i.isLt (by omega)]
   rw [verify_eq_true_iff, pairSquaredNorm]
   omega
 
@@ -1520,42 +1616,85 @@ theorem not_falconVerifyZeroSecure_of_frequently_q_sq_le_bound (F : FalconFamily
   rw [pow_zero, one_mul, Game.advantage_pure_false, h1] at hlt
   exact lt_irrefl 1 hlt
 
-/-- **Concrete `q ≤ β` `[1 | h]` NTRU-SIS break:** `qBasisSolver F.toSISParams` succeeds with
-probability `1` at any `κ` with `q ≤ β κ`. -/
-theorem not_falconParityEll2SIS_of_q_le_beta (F : FalconFamily)
+/-- **Trivial `q · e₀` multiples fail `falconParityEll2SISGame`:** because
+`falconParityEll2SISGame` requires `IsFalconParityEll2Solution` (`z ≢ 0 (mod q)`),
+`qBasisSolver F.toSISParams` has success probability `0` for every `setup` and every `β`
+(even when `q ≤ β κ`, as in `VerificationParams.falcon1024`'s `2 * √70265242 > 12289` collision
+regime). -/
+theorem succProbability_falconParityEll2SIS_qBasisSolver_eq_zero (F : FalconFamily)
+    (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ) (κ : ℕ) :
+    Game.succProbability
+      (F.falconParityEll2SISGame setup β (qBasisSolver F.toSISParams) κ) = 0 := by
+  classical
+  have hnot (h : Polynomial (F.params κ)) :
+      ¬ IsFalconParityEll2Solution (F.params κ) h (β κ)
+          (qBasisVec (F.params κ).q (2 * (F.params κ).n)) :=
+    fun hsol => hsol.1 (funext fun i => by simp [qBasisVec])
+  have hzero : F.falconParityEll2SISGame setup β (qBasisSolver F.toSISParams) κ =
+      PMF.pure false := by
+    simp only [FalconFamily.falconParityEll2SISGame, qBasisSolver, qBasisFixedSolver,
+      ProbComp.eval_pure, PMF.pure_map]
+    rw [show (fun h : Polynomial (F.params κ) =>
+        PMF.pure (decide (IsFalconParityEll2Solution (F.params κ) h (β κ)
+          (qBasisVec (F.params κ).q (2 * (F.params κ).n))))) =
+        fun _ => PMF.pure false from
+      funext fun h => congrArg PMF.pure (decide_eq_false (hnot h)), PMF.bind_const]
+  rw [hzero]
+  simp [Game.succProbability]
+
+/-- **Concrete norm-ball `[1 | h]` NTRU-SIS break (`√(n * (q / 2) ^ 2 + 1) ≤ β`):** whenever
+`2 ≤ (F.params κ).q` and `Real.sqrt ((F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 : ℕ) ≤ β κ`,
+the uniform strict-PPT solver `FalconFamily.falconZeroToEll2Solver F (falconUnitBasisZeroSolver F)`
+outputs a non-`q`-trivial `[1 | h]` `ℓ₂`-SIS solution with probability `1` for every `setup`. -/
+theorem not_falconParityEll2SIS_of_normBall_le_beta (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ))) (β : ℕ → ℝ) {Resource : Type*}
     {Within : ℕ → Resource → F.toSISParams.Solver → Prop} {ε : ℕ → Resource → ℝ≥0}
-    (κ : ℕ) (r : Resource) (hqβ : ((F.params κ).q : ℝ) ≤ β κ)
-    (hadmit : Within κ r (qBasisSolver F.toSISParams)) (hlt : ε κ r < 1) :
+    (κ : ℕ) (r : Resource) (hq : 2 ≤ (F.params κ).q)
+    (hβ : Real.sqrt (((F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 : ℕ) : ℝ) ≤ β κ)
+    (hadmit : Within κ r
+      (FalconFamily.falconZeroToEll2Solver F (falconUnitBasisZeroSolver F)))
+    (hlt : ε κ r < 1) :
     ¬ Game.SuccWithin (F.falconParityEll2SISGame setup β) Within ε := by
   classical
-  refine Game.SuccWithin.not_of_lt κ r (qBasisSolver F.toSISParams) hadmit ?_
-  have h1 : Game.succProbability
-      (F.falconParityEll2SISGame setup β (qBasisSolver F.toSISParams) κ) = 1 := by
-    simp only [FalconFamily.falconParityEll2SISGame, qBasisSolver, qBasisFixedSolver]
-    refine Game.succProbability_bind_eq_of_support _ fun h _ =>
-      Game.succProbability_eq_one_iff.mpr ?_
-    have hm : 0 < 2 * (F.params κ).n := by have := F.n_pos κ; omega
-    have hinf := isSolution_qBasisVec hm le_rfl (falconVerificationMatrix (F.params κ) h)
-    have hnorm : ‖WithLp.toLp 2
-        (fun i : Fin (2 * (F.params κ).n) =>
-          (qBasisVec (F.params κ).q (2 * (F.params κ).n) i : ℝ))‖ ≤ β κ := by
-      rw [← sq_le_sq₀ (norm_nonneg _) (le_trans (Nat.cast_nonneg _) hqβ),
-        EuclideanSpace.norm_sq_eq]
-      have hsq : (∑ i : Fin (2 * (F.params κ).n),
-          ‖(qBasisVec (F.params κ).q (2 * (F.params κ).n) i : ℝ)‖ ^ 2) =
-          ((F.params κ).q : ℝ) ^ 2 := by
-        rw [Finset.sum_eq_single (⟨0, hm⟩ : Fin (2 * (F.params κ).n))]
-        · simp [qBasisVec]
-        · intro j _ hj; simp [qBasisVec, Fin.ext_iff.not.mp hj]
-        · simp
-      rw [hsq]
-      exact pow_le_pow_left₀ (Nat.cast_nonneg _) hqβ 2
-    have hsol : SIS.IsEll2Solution (falconVerificationMatrix (F.params κ) h) (β κ)
-        (qBasisVec (F.params κ).q (2 * (F.params κ).n)) :=
-      ⟨hinf.1, hnorm, hinf.2.2⟩
+  refine Game.SuccWithin.not_of_lt κ r
+    (FalconFamily.falconZeroToEll2Solver F (falconUnitBasisZeroSolver F)) hadmit ?_
+  have h1 : Game.succProbability (F.falconParityEll2SISGame setup β
+      (FalconFamily.falconZeroToEll2Solver F (falconUnitBasisZeroSolver F)) κ) = 1 := by
+    rw [FalconFamily.falconParityEll2SISGame]
+    refine Game.succProbability_bind_eq_of_support _ fun h _ => ?_
+    simp only [FalconFamily.falconZeroToEll2Solver, falconUnitBasisZeroSolver,
+      FalconFamily.extractFalconKey_falconVerificationMatrix h, pmf_norm]
+    refine Game.succProbability_eq_one_iff.mpr ?_
+    have hmod : (Int.cast ∘ falconPairVec (F.params κ)
+        (reconstructFirst (F.params κ) h 0 (qBasisVec 1 (F.params κ).n))
+        (qBasisVec 1 (F.params κ).n) :
+        Fin (2 * (F.params κ).n) → ZMod (F.params κ).q) ≠ 0 := fun hzero => by
+      have hi := congrFun hzero (finProdFinEquiv ((1 : Fin 2), ⟨0, F.n_pos κ⟩))
+      simp only [Function.comp_apply, falconPairVec, flattenPolyVec_apply,
+        Matrix.cons_val_one, Matrix.cons_val_zero, qBasisVec, ↓reduceIte, Int.cast_natCast,
+        Pi.zero_apply] at hi
+      have hdvd := Nat.le_of_dvd Nat.one_pos
+        ((ZMod.natCast_eq_zero_iff 1 (F.params κ).q).mp hi)
+      omega
+    have hell2 : SIS.IsEll2Solution (falconVerificationMatrix (F.params κ) h)
+        (Real.sqrt (((F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 : ℕ) : ℝ))
+        (falconPairVec (F.params κ)
+          (reconstructFirst (F.params κ) h 0 (qBasisVec 1 (F.params κ).n))
+          (qBasisVec 1 (F.params κ).n)) :=
+      isEll2Solution_falconVerificationMatrix_of_verify_zero
+        (P := { F.params κ with
+          squaredNormBound := (F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 })
+        (qBasisVec_ne_zero one_ne_zero (F.n_pos κ))
+        (verify_unitBasisVec_eq_true
+          (P := { F.params κ with
+            squaredNormBound := (F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 }) le_rfl h 0)
+    have hsol : IsFalconParityEll2Solution (F.params κ) h (β κ)
+        (falconPairVec (F.params κ)
+          (reconstructFirst (F.params κ) h 0 (qBasisVec 1 (F.params κ).n))
+          (qBasisVec 1 (F.params κ).n)) :=
+      IsFalconParityEll2Solution.mono ⟨hmod, hell2⟩ hβ
     simp [hsol]
-  simpa [h1] using hlt
+  simpa only [h1] using hlt
 
 /-- **Concrete norm-ball triviality break (`n * (q / 2) ^ 2 + 1 ≤ B`):** `falconUnitBasisZeroSolver`
 wins `falconVerifyZeroGame` with probability `1` for every `setup`. -/
@@ -1573,17 +1712,25 @@ theorem not_falconVerifyZero_of_normBall_le_bound (F : FalconFamily)
     exact hlt
 
 /-- **Concrete collision norm-ball triviality break:** `falconTrivialCollisionSolver` outputs
-distinct valid signatures `(0, (1, 0, …, 0))` for every `(h, c)` whenever
+mod-`q`-distinct valid signatures `(0, (1, 0, …, 0))` for every `(h, c)` whenever `2 ≤ q` and
 `n * (q / 2) ^ 2 + 1 ≤ B`. -/
 theorem not_falconVerifyCollision_of_normBall_le_bound (F : FalconFamily)
     (setup : (κ : ℕ) → PMF (Polynomial (F.params κ)))
     (target : (κ : ℕ) → Polynomial (F.params κ) → ProbComp (Polynomial (F.params κ)))
     {Resource : Type*} {Within : ℕ → Resource → F.CollisionSolver → Prop}
-    {ε : ℕ → Resource → ℝ≥0} (κ : ℕ) (r : Resource)
+    {ε : ℕ → Resource → ℝ≥0} (κ : ℕ) (r : Resource) (hq : 2 ≤ (F.params κ).q)
     (hb : (F.params κ).n * ((F.params κ).q / 2) ^ 2 + 1 ≤ (F.params κ).squaredNormBound)
     (hadmit : Within κ r (falconTrivialCollisionSolver F)) (hlt : ε κ r < 1) :
     ¬ Game.SuccWithin (F.falconVerifyCollisionGame setup target) Within ε :=
   Game.SuccWithin.not_of_lt κ r (falconTrivialCollisionSolver F) hadmit <| by
+    have hmod : reduce (F.params κ) 0 ≠ reduce (F.params κ) (qBasisVec 1 (F.params κ).n) :=
+      fun heq => by
+        have hi := congrFun (congrArg Negacyclic.coeffs heq) ⟨0, F.n_pos κ⟩
+        simp only [reduce_coeffs, Pi.zero_apply, Int.cast_zero, qBasisVec, ↓reduceIte,
+          Int.cast_natCast] at hi
+        have hdvd := Nat.le_of_dvd Nat.one_pos
+          ((ZMod.natCast_eq_zero_iff 1 (F.params κ).q).mp hi.symm)
+        omega
     have h1 : Game.succProbability
         (F.falconVerifyCollisionGame setup target (falconTrivialCollisionSolver F) κ) = 1 := by
       rw [FalconFamily.falconVerifyCollisionGame]
@@ -1591,8 +1738,7 @@ theorem not_falconVerifyCollision_of_normBall_le_bound (F : FalconFamily)
       simp only [falconTrivialCollisionSolver, ProbComp.eval_bind, ProbComp.eval_pure]
       exact Game.succProbability_bind_eq_of_support _ fun c _ =>
         Game.succProbability_eq_one_iff.mpr (by
-          simp [Ne.symm (qBasisVec_ne_zero one_ne_zero (F.n_pos κ)),
-            verify_zero_eq_true_of_squaredNormBound_ge (by omega) h c,
+          simp [hmod, verify_zero_eq_true_of_squaredNormBound_ge (by omega) h c,
             verify_unitBasisVec_eq_true hb h c])
     simpa [h1] using hlt
 
@@ -1607,32 +1753,68 @@ theorem not_falconVerifyZero_of_zeroSetup (F : FalconFamily) {Resource : Type*}
     (hadmit : Within κ r (falconUnitBasisZeroSolver F)) (hlt : ε κ r < 1) :
     ¬ Game.SuccWithin (F.falconVerifyZeroGame (fun _ => PMF.pure 0)) Within ε :=
   Game.SuccWithin.not_of_lt κ r (falconUnitBasisZeroSolver F) hadmit <| by
-    have hv : verify (F.params κ) 0 0 (qBasisVec 1 (F.params κ).n) = true := by
-      have hrel : SigningRelation (F.params κ) 0 0 0 (qBasisVec 1 (F.params κ).n) := by
-        rw [SigningRelation]; ext i; simp [reduce]
-      have hcenter : IsCentered (F.params κ) (0 : IntegerPolynomial (F.params κ)) := fun _ => by
-        simp [ZMod.valMinAbs_zero]
-      have hnorm : pairSquaredNorm (F.params κ) 0 (qBasisVec 1 (F.params κ).n) ≤
-          (F.params κ).squaredNormBound := by
-        rw [pairSquaredNorm]
-        have hz : (∑ i : Fin (F.params κ).n,
-            ((0 : IntegerPolynomial (F.params κ)) i).natAbs ^ 2) = 0 := by simp
-        have hsum : (∑ i : Fin (F.params κ).n,
-            (qBasisVec 1 (F.params κ).n i).natAbs ^ 2) = 1 := by
-          rw [Finset.sum_eq_single (⟨0, F.n_pos κ⟩ : Fin (F.params κ).n)]
-          · simp [qBasisVec]
-          · intro j _ hj; simp [qBasisVec, Fin.ext_iff.not.mp hj]
-          · simp
-        rw [hz, hsum, zero_add]
-        exact hb
-      exact verify_of_signingRelation _ hrel hcenter hnorm
+    have hv : verify (F.params κ) 0 0 (qBasisVec 1 (F.params κ).n) = true :=
+      verify_of_signingRelation_of_bound (s₁ := 0)
+        (by rw [SigningRelation]; ext i; simp [reduce])
+        (by simpa [pairSquaredNorm, sum_sq_qBasisVec (F.n_pos κ)] using hb)
     have h1 := succProbability_falconVerifyZero_pure_eq_one (fun _ => PMF.pure 0)
       (falconUnitBasisZeroSolver F) (fun _ => rfl) (qBasisVec_ne_zero one_ne_zero (F.n_pos κ))
       fun h hh => by
         rw [PMF.support_pure, Set.mem_singleton_iff] at hh
-        rw [hh]
-        exact hv
+        exact hh ▸ hv
     simpa [h1] using hlt
+
+/-- **Constant-parameter uniform-key asymptotic boundary:** on any constant `FalconFamily`
+(`F.params _ = P`) with `0 < P.n` and `1 ≤ P.squaredNormBound` (including fixed
+`VerificationParams.falcon512` and `VerificationParams.falcon1024`), `falconUnitBasisZeroSolver F`
+wins `falconVerifyZeroGame` under uniform public keys whenever `h = 0` (constant probability at
+least `(Fintype.card (Polynomial P) : ℝ≥0)⁻¹ > 0`), refuting asymptotic `FalconVerifyZeroSecure`
+and showing why fixed concrete parameter sets use finite-control
+`FalconFamily.falconVerifyZero_control_of_ell2SIS` instead. -/
+theorem not_falconVerifyZeroSecure_const_uniform (P : VerificationParams) (hn : 0 < P.n)
+    (hb : 1 ≤ P.squaredNormBound) :
+    let F : FalconFamily :=
+      { params := fun _ => P
+        n_pos := fun _ => hn
+        n_poly := ComputableInPolyTime.const P.n
+        q_poly := ComputableInPolyTime.const P.q }
+    ¬ F.FalconVerifyZeroSecure (fun _ => PMF.uniformOfFintype (Polynomial P)) := by
+  intro F hsec
+  have hneg := hsec (falconUnitBasisZeroSolver F) (isPPT_falconUnitBasisZeroSolver F)
+  have hv0 : verify P 0 0 (qBasisVec 1 P.n) = true :=
+    verify_of_signingRelation_of_bound (s₁ := 0)
+      (by rw [SigningRelation]; ext i; simp [reduce])
+      (by simpa [pairSquaredNorm, sum_sq_qBasisVec hn] using hb)
+  have hne : qBasisVec 1 P.n ≠ 0 := qBasisVec_ne_zero one_ne_zero hn
+  have hcard_pos : 0 < Fintype.card (Polynomial P) := Fintype.card_pos
+  have hc_pos : (0 : ℝ≥0) < (Fintype.card (Polynomial P) : ℝ≥0)⁻¹ :=
+    inv_pos.mpr (by exact_mod_cast hcard_pos)
+  have hge : ∀ κ, (Fintype.card (Polynomial P) : ℝ≥0)⁻¹ ≤
+      Game.advantage
+        (F.falconVerifyZeroGame (fun _ => PMF.uniformOfFintype (Polynomial P))
+          (falconUnitBasisZeroSolver F) κ)
+        (PMF.pure false) := fun κ => by
+    rw [Game.advantage_pure_false]
+    have heval : ((Fintype.card (Polynomial P) : ℝ≥0∞)⁻¹) ≤
+        (F.falconVerifyZeroGame (fun _ => PMF.uniformOfFintype (Polynomial P))
+          (falconUnitBasisZeroSolver F) κ) true := by
+      simp only [FalconFamily.falconVerifyZeroGame, falconUnitBasisZeroSolver,
+        ProbComp.eval_pure, PMF.bind_apply, PMF.pure_map]
+      refine le_trans ?_ (le_tsum (fun h : Polynomial P =>
+        (PMF.uniformOfFintype (Polynomial P)) h *
+          (PMF.pure (decide (qBasisVec 1 P.n ≠ 0 ∧ verify P h 0 (qBasisVec 1 P.n) = true))) true)
+        (0 : Polynomial P))
+      simp [PMF.uniformOfFintype_apply, hne, hv0]
+    have hcoe : (((Fintype.card (Polynomial P) : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) =
+        (Fintype.card (Polynomial P) : ℝ≥0∞)⁻¹ := by
+      rw [← ENNReal.coe_natCast, ENNReal.coe_inv (by exact_mod_cast hcard_pos.ne')]
+    rw [← hcoe] at heval
+    exact (ENNReal.toNNReal_le_toNNReal ENNReal.coe_ne_top (PMF.apply_ne_top _ _)).mpr heval
+  have hev := (hneg 0).eventually (gt_mem_nhds hc_pos)
+  obtain ⟨κ, hlt⟩ := hev.exists
+  dsimp only at hlt
+  rw [pow_zero, one_mul] at hlt
+  exact not_lt_of_ge (hge κ) hlt
 
 end SharpnessWitnesses
 

@@ -7,14 +7,13 @@ Authors: Samuel Schlesinger, Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
-import CslibFrontier.Crypto.Computational.PedersenCommitment
 import CslibFrontier.Crypto.Computational.PedersenCommitment.ProbComp
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Pedersen.Asymptotic
 import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Tactic.NormNum.Prime
+meta import CslibFrontier.Crypto.Computational.DiscreteLog.Extract
 
 set_option linter.privateModule false
 
@@ -24,11 +23,14 @@ set_option linter.privateModule false
 Consolidates concrete witnesses for `PedersenCommitment`, `PedersenCommitment.ProbComp`, and
 `Shamir.Pedersen.Asymptotic` over the order-11 Schnorr subgroup modulo 23 (`g = 2`):
 1. `encPedersenKey` encoding-layout guards, concrete commitment collision & DL extraction, and
-   non-vacuity witnesses (`openScheme`, `singletonScheme`).
+   non-vacuity/non-degeneracy witnesses (`openScheme`, rejection of empty/singleton `ValidMessage`).
 2. Fair-coin sampling support, exact nonuniform opening probability (`1 / 16` at accuracy `0`),
    and concrete/asymptotic native Pedersen hiding under `pedersenKeyDistProb`.
 3. Asymptotic Pedersen VSS binding: positive `1 / 11` DL extraction witness, duplicate-node mod `q`
    rejection, and zero-node boundary admission.
+4. Large-prime compiled `#guard` witnesses for `extractNat` and `extractNatOrZero` at 26-bit
+   (`q = 50000017`) and 253-bit (`q = 2 ^ 252 + 27742317777372353535851937790883648493`) prime
+   orders, including congruent-challenge zero fallback.
 -/
 
 namespace CslibFrontierTests.Crypto.PedersenCommitment
@@ -79,6 +81,7 @@ private noncomputable def openScheme : CommitmentScheme Unit where
     rw [PMF.support_pure, Set.mem_singleton_iff] at hco
     subst hco
     simp
+  nontrivial_validMessage _ := ⟨[], [true], by decide, trivial, trivial⟩
 
 example (adversary : Encryption.WordAdversary) (n : ℕ) :
     Game.advantage (openScheme.hidingForKey () adversary false n)
@@ -102,33 +105,18 @@ example : ¬ openScheme.Binding (fun _ => PMF.pure ()) := by
       openScheme, cheat]
   exact not_negligible_const (c := 1) one_ne_zero (by simpa [hs] using h cheat hA)
 
-/-- Regression witness (`singletonScheme`): singleton message space `{[]}` is trivially
-`StatisticalHiding` even when the commitment reveals the message. -/
-private noncomputable def singletonScheme : CommitmentScheme Unit where
-  encodeKey := ⟨fun _ => [], fun _ _ _ => Subsingleton.elim _ _⟩
-  ValidMessage _ m := m = []
-  commitDist _ _ m := PMF.pure (m, [])
-  verify _ m c _ := decide (m = [] ∧ c = [])
-  validMessage_of_verify _ _ _ _ h := (of_decide_eq_true h).1
-  verify_of_mem_support _ _ m co hm hco := by
-    rw [PMF.support_pure, Set.mem_singleton_iff] at hco
-    subst hco
-    simp [hm]
-
-example : singletonScheme.StatisticalHiding (fun _ => PMF.pure ()) := by
-  intro adversary _
-  have heq : ∀ n,
-      singletonScheme.hidingGame (fun _ => PMF.pure ()) adversary false n =
-        singletonScheme.hidingGame (fun _ => PMF.pure ()) adversary true n := by
-    intro n
-    simp only [CommitmentScheme.hidingGame, CommitmentScheme.hidingForKey, singletonScheme,
-      PMF.monad_bind_eq_bind, PMF.pure_bind]
-    congr 1 with choice : 1
-    by_cases hvalid : choice.msg₀ = [] ∧ choice.msg₁ = []
-    · rcases hvalid with ⟨h1, h2⟩
-      simp [h1, h2]
-    · simp [hvalid]
-  simp [heq, negligible_zero]
+/-- Regression witness: empty and singleton `ValidMessage` spaces are rejected by
+`CommitmentScheme.nontrivial_validMessage`, blocking vacuous hiding and binding. -/
+example :
+    (¬ ∃ S : CommitmentScheme Unit, ∀ m, ¬ S.ValidMessage () m) ∧
+    (¬ ∃ S : CommitmentScheme Unit, ∀ m, S.ValidMessage () m ↔ m = []) := by
+  refine ⟨?_, ?_⟩
+  · rintro ⟨S, h⟩
+    obtain ⟨m₀, _, _, hm₀, _⟩ := S.nontrivial_validMessage ()
+    exact h m₀ hm₀
+  · rintro ⟨S, h⟩
+    obtain ⟨m₀, m₁, hne, hm₀, hm₁⟩ := S.nontrivial_validMessage ()
+    exact hne (((h m₀).mp hm₀).trans ((h m₁).mp hm₁).symm)
 
 /-! ### 2. Fair-coin Pedersen sampling support and nonuniform opening law -/
 
@@ -282,5 +270,33 @@ example :
   · intro s hs
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl <;> simp [Shamir.Feldman.evalCommit]
+
+/-! ### 4. Large-prime compiled `extractNat` and `extractNatOrZero` checks -/
+
+set_option linter.hashCommand false in
+#guard
+  let q26 := 50000017
+  let x26 := 31415926
+  let w26 := 27182818
+  let z1 := (w26 + 5 * x26) % q26
+  let z2 := (w26 + 2 * x26) % q26
+  extractNat q26 5 11 2 3 == 16666675 &&
+    extractNatOrZero q26 5 11 2 3 == 16666675 &&
+    extractNat q26 5 z1 2 z2 == x26 &&
+    extractNatOrZero q26 5 z1 2 z2 == x26 &&
+    extractNatOrZero q26 5 z1 (5 + q26) z2 == 0
+
+set_option linter.hashCommand false in
+#guard
+  let q253 := 2 ^ 252 + 27742317777372353535851937790883648493
+  let x253 := 42424242424242424242424242424242424242
+  let w253 := 98765432109876543210987654321098765432
+  let c1 := 135792468013579246801357924680
+  let c2 := 24680135792468013579246801357
+  let z1 := (w253 + c1 * x253) % q253
+  let z2 := (w253 + c2 * x253) % q253
+  extractNat q253 c1 z1 c2 z2 == x253 &&
+    extractNatOrZero q253 c1 z1 c2 z2 == x253 &&
+    extractNatOrZero q253 c1 z1 (c1 + q253) z2 == 0
 
 end CslibFrontierTests.Crypto.PedersenCommitment

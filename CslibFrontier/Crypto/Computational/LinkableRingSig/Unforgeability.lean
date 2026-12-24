@@ -17,7 +17,6 @@ import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.StatisticalDistance.Product
-import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
@@ -50,6 +49,30 @@ reduction over `LSAGGameSpec`, and proves both non-asymptotic bounds
 (`lsagEufCmaGame_succProb_le`, `lsagLinkabilityGame_succProb_le`) and asymptotic security under
 `DiscreteLog` (`DiscreteLog.lsagFixedBaseHonestRingEufCmaSecure`,
 `DiscreteLog.lsagFixedBaseWitnessedLinkableSecure`).
+
+## Scope and fixed-order groups
+
+* **Growing-order requirement for asymptotic theorems:**
+  `DiscreteLog.lsagFixedBaseHonestRingEufCmaSecure` and
+  `DiscreteLog.lsagFixedBaseWitnessedLinkableSecure` are asymptotic (`Negligible`) theorems over
+  a growing-order `DecodablePrimeOrderGroupFamily` (such as `schnorrDecodableGroups` with
+  `2 ^ chalBits n ≤ F.order d` and `Negligible (1 / 2 ^ chalBits n)`). On any fixed-order curve
+  (`setup := fun _ => PMF.pure d₀`, including `ristretto255DecodableGroupFamily`,
+  `P256.p256DecodableGroupFamily`, and `P384.p384DecodableGroupFamily`), `DiscreteLog`,
+  `hchal_ord ∧ hchal_neg`, and both asymptotic `Negligible` conclusions are provably `False` (see
+  `not_lsagFixedBaseHonestRingEufCmaSecure_of_smallOrder` and
+  `not_lsagFixedBaseHonestRingEufCmaSecure_of_zeroQueryChallenge` in
+  `CslibFrontier.Crypto.Computational.LinkableRingSig.Concrete`).
+* **Non-asymptotic reductions and fixed-curve scope:** Pointwise non-asymptotic reductions are
+  given by `lsagEufCmaGame_succProb_le` and `lsagLinkabilityGame_succProb_le`, lifted in
+  `CslibFrontier.Crypto.Computational.LinkableRingSig.Concrete` to zero-existential
+  `Game.SuccWithin` transfers (`lsagEufCma_succWithin_of_withinDiscreteLogControl`,
+  `lsagLinkability_succWithin_of_withinDiscreteLogControl`) taking an explicit `ControlProfile` `B`
+  and to hoisted growing-family transfers (`exists_lsagEufCma_succWithin_of_machine`,
+  `exists_lsagLinkability_succWithin_of_machine`). Obtaining non-vacuous `< 1` concrete security on
+  fixed-order curves requires explicit quantitative bounds on `B` strictly below `F.order ()`
+  (tracked in `#5285`) or a bounded-width concrete model, rather than an unquantified existential
+  `PolynomiallyBounded B.profile`.
 -/
 
 public section
@@ -187,6 +210,7 @@ private structure LSAGGameSpec where
       ((sigsOf out).mapM fun fg => F.lsagVerifyWord d m hWord fg.ring fg.msg fg.sig)
       tbl).map (fun r => (r.1.all id, r.2))
   hselAcc : ∀ ctx out st,
+    ctx.tagBase = F.encode ctx.desc ((ctx.beta : ZMod (F.order ctx.desc)) • F.generator ctx.desc) →
     (∀ fg ∈ sigsOf out,
       F.lsagVerifyFormat ctx.desc ctx.chalBits ctx.tagBase fg.ring fg.sig = true) →
     acceptBool ctx.desc ctx.pkList out (lsagForkEraseState st) true = true →
@@ -261,7 +285,7 @@ private noncomputable def lsagEufCmaSpec : F.LSAGGameSpec where
   haccFunc := fun _ _ _ _ _ => rfl
   haccEq := fun _ _ _ _ _ => rfl
   hverEq := fun fg m d hWord tbl => F.lsagVerifyWord_mapM_singleton_eq d m hWord fg tbl
-  hselAcc := fun ctx fg st hfmt hacc =>
+  hselAcc := fun ctx fg st _ hfmt hacc =>
     F.lsagSelectTarget_of_eufCmaAccept ctx fg st (hfmt fg (List.mem_singleton_self _)) hacc
   haccFalse := fun _ pkList fg st => lsagEufCmaAccept_false pkList fg st
   hlenVer := lsagTotalVerifyLen_le_encForge
@@ -282,10 +306,10 @@ private noncomputable def lsagLinkabilitySpec : F.LSAGGameSpec where
   haccFunc := fun _ _ _ _ _ => rfl
   haccEq := fun _ _ _ _ _ => rfl
   hverEq := fun _ _ _ _ _ => rfl
-  hselAcc := fun ctx out st hfmt hacc => by
+  hselAcc := fun ctx out st htb hfmt hacc => by
     have hall : (out.sigs.all fun _ : WordLSAGForge => true) = true :=
       List.all_eq_true.mpr fun _ _ => rfl
-    exact F.lsagSelectTarget_of_linkAccept ctx out st hfmt
+    exact F.lsagSelectTarget_of_linkAccept ctx out st htb hfmt
       (by simpa only [lsagLinkabilityAccept, lsagLinkabilityAcceptOk, List.length_map,
         beq_self_eq_true, Bool.and_true, List.all_map, Function.comp_def, id_eq, hall] using hacc)
   haccFalse := fun _ _ _ _ => by simp [lsagLinkabilityAcceptOk]
@@ -302,34 +326,13 @@ private theorem lsagTypedVerifyList_accept_eq (spec : F.LSAGGameSpec)
     (OracleComp.interpret (fun _ => PMF.uniformOfFintype (BitString m))
       (F.lsagTypedVerifyList d m hWord runSt.table runSt.hashCount (spec.sigsOf out))).bind
         (fun ver => PMF.pure (spec.acceptBool d pkList out (lsagForkEraseState runSt) ver.ok)) := by
-  have hver := F.lsagTypedVerifyList_interpret_eq d m hWord (spec.sigsOf out)
-    ⟨true, runSt.table, runSt.hashCount⟩
-  have hver2 := (spec.hverEq out m d hWord (runSt.table.map fun e => (e.point, e.ans))).symm
-  have hmap1 :
-      (ProbOracleComp.runWith (fun (q : Bool × List Bool) s => lsagHashStep m q.2 s)
-        (spec.verifyProg out m d hWord) (lsagForkEraseState runSt).table).bind
-        (fun ver => PMF.pure (spec.accept d pkList out (lsagForkEraseState runSt) ver.1)) =
-      ((ProbOracleComp.runWith (fun (q : Bool × List Bool) s => lsagHashStep m q.2 s)
-        (spec.verifyProg out m d hWord) (lsagForkEraseState runSt).table).map
-          (fun r => (spec.verOkOf r.1, r.2))).bind
-        (fun ver => PMF.pure (spec.acceptBool d pkList out (lsagForkEraseState runSt) ver.1)) := by
-    simp only [PMF.bind_map, Function.comp_def, spec.haccEq]
-  have hrhs :
-      (PMF.map (fun r => (true && r.1.all id, r.2))
-        (ProbOracleComp.runWith (fun (q : Bool × List Bool) s => lsagHashStep m q.2 s)
-          ((spec.sigsOf out).mapM fun fg => F.lsagVerifyWord d m hWord fg.ring fg.msg fg.sig)
-          (runSt.table.map fun e => (e.point, e.ans)))).bind
-        (fun ver => PMF.pure (spec.acceptBool d pkList out (lsagForkEraseState runSt) ver.1)) =
-      (OracleComp.interpret (fun _ => PMF.uniformOfFintype (BitString m))
-        (F.lsagTypedVerifyList d m hWord runSt.table runSt.hashCount (spec.sigsOf out))).bind
-          (fun ver =>
-            PMF.pure (spec.acceptBool d pkList out (lsagForkEraseState runSt) ver.ok)) := by
-    dsimp only [lsagTypedVerifyList]
-    rw [← hver, PMF.bind_map]
-    rfl
-  simp only [Bool.true_and] at hrhs
-  have htab : (lsagForkEraseState runSt).table = runSt.table.map fun e => (e.point, e.ans) := rfl
-  rw [hmap1, htab, ← hver2, hrhs]
+  have h1 := congrArg (fun μ => μ.bind fun ver =>
+      PMF.pure (spec.acceptBool d pkList out (lsagForkEraseState runSt) ver.1))
+    ((spec.hverEq out m d hWord (lsagForkEraseState runSt).table).trans
+      (by
+        simpa only [Bool.true_and, lsagForkEraseState] using (F.lsagTypedVerifyList_interpret_eq d m
+          hWord (spec.sigsOf out) ⟨true, runSt.table, runSt.hashCount⟩).symm))
+  simpa only [lsagTypedVerifyList, PMF.bind_map, Function.comp_def, spec.haccEq] using h1
 
 private def lsagGameCoreProg (spec : F.LSAGGameSpec) (M : LSAGReplayMachine)
     (n m ringSize Q_adv maxVerify : ℕ) (s : LSAGTypedSeed F m ringSize Q_adv) :
@@ -531,29 +534,29 @@ private theorem lsag_gameCoreProg_det_sel (spec : F.LSAGGameSpec) (t : F.LSAGCor
       (List.ofFn t.ansVec)).1 = true) :
     F.LSAGCoreDetHit spec t := by
   let defaultAns : BitString t.m := fun _ => false
-  obtain ⟨hr0Eq, hr0Spec, hr1Cnt⟩ := F.lsagReplayCore_runWithAnswers t.ctx0 (List.ofFn t.simBanks)
+  have hrep := F.lsagReplayCore_runWithAnswers t.ctx0 (List.ofFn t.simBanks)
     t.ansVec (F.lsagReplayCore t.M t.ctx0 t.tape) t.Q_adv hadv
     ⟨[], [], [], 0, 0, 0⟩ [] ⟨rfl, Nat.zero_le _, fun _ h _ => by cases h⟩
     (by change 0 + t.Q_adv ≤ t.Q_fork; omega)
-  simp only [List.length_nil, List.drop_zero, List.nil_append] at hr0Eq hr0Spec hr1Cnt
-  set r0 := OracleComp.runWithAnswers defaultAns ((OracleComp.interpret
-    (m := StateT WordLSAGForkState (OracleComp (fun _ : List Bool => BitString t.m)))
-    (F.lsagTypedForkStep t.ctx0 (List.ofFn t.simBanks) t.m)
-    (F.lsagReplayCore t.M t.ctx0 t.tape)).run ⟨[], [], [], 0, 0, 0⟩) (List.ofFn t.ansVec)
-  have hr0Eq' : r0.1 = t.detRun := hr0Eq
-  have hstEq : r0.1.2 = t.detRun.2 := congrArg Prod.snd hr0Eq'
+  simp only [List.length_nil, List.drop_zero, List.nil_append] at hrep
+  have hctx : F.lsagTypedSeedCtx t.n t.Q_adv (t.seed 0 0) = t.ctx0 := rfl
+  dsimp only [lsagGameCoreProg] at hcore
+  simp only [hctx, show (t.seed 0 0).simBanks = t.simBanks from rfl,
+    show (t.seed 0 0).tape = t.tape from rfl] at hcore
+  rw [OracleComp.runWithAnswers_bind] at hcore
+  generalize OracleComp.runWithAnswers defaultAns
+    ((OracleComp.interpret
+      (m := StateT WordLSAGForkState (OracleComp (fun _ : List Bool => BitString t.m)))
+      (F.lsagTypedForkStep t.ctx0 (List.ofFn t.simBanks) t.m)
+      (F.lsagReplayCore t.M t.ctx0 t.tape)).run ⟨[], [], [], 0, 0, 0⟩)
+    (List.ofFn t.ansVec) = r0 at hrep hcore
+  rcases r0 with ⟨⟨out0, st0⟩, qs0⟩
+  obtain ⟨hr0Eq, hr0Spec, hr1Cnt⟩ := hrep
+  have hr0Eq' : (out0, st0) = t.detRun := hr0Eq
+  have hstEq : st0 = t.detRun.2 := congrArg Prod.snd hr0Eq'
   have hr1Cnt' : t.detRun.2.hashCount ≤ t.Q_adv := by
     rw [← hstEq]
-    simpa using hr1Cnt
-  dsimp only [lsagGameCoreProg, LSAGCoreTrial.seed] at hcore
-  rw [OracleComp.runWithAnswers_bind] at hcore
-  change (OracleComp.runWithAnswers defaultAns (let run := r0.1; let out := spec.decOut.decode run.1
-    let sigs := spec.sigsOf out
-    if decide (run.1 = spec.encOut out) && decide (lsagTotalVerifyLen sigs ≤ t.Q_adv) then do
-      let ver ← F.lsagTypedVerifyList t.ctx0.desc t.m t.ctx0.tagBase
-        run.2.table run.2.hashCount sigs
-      return spec.acceptBool t.ctx0.desc t.ctx0.pkList out (lsagForkEraseState run.2) ver.ok
-    else return false) (List.drop r0.2.length (List.ofFn t.ansVec))).1 = true at hcore
+    simpa only [Nat.zero_add] using hr1Cnt
   rw [hr0Eq'] at hcore
   dsimp only at hcore
   split_ifs at hcore with hguard
@@ -562,7 +565,7 @@ private theorem lsag_gameCoreProg_det_sel (spec : F.LSAGGameSpec) (t : F.LSAGCor
     rw [OracleComp.runWithAnswers_bind] at hcore
     obtain ⟨hvEq, hvSpec, hvCnt⟩ := F.lsagTypedVerifyList_runWithAnswers t.ctx0.desc t.ctx0.tagBase
       t.ansVec (spec.sigsOf (spec.decOut.decode t.detRun.1))
-      ⟨true, t.detRun.2.table, t.detRun.2.hashCount⟩ r0.2 (hstEq ▸ hr0Spec) (by dsimp only; omega)
+      ⟨true, t.detRun.2.table, t.detRun.2.hashCount⟩ qs0 (hstEq ▸ hr0Spec) (by dsimp only; omega)
     simp only [lsagTypedVerifyList] at hcore
     rw [hvEq, OracleComp.runWithAnswers_pure] at hcore
     have hcoreVer : spec.acceptBool t.ctx0.desc t.ctx0.pkList (spec.decOut.decode t.detRun.1)
@@ -578,8 +581,10 @@ private theorem lsag_gameCoreProg_det_sel (spec : F.LSAGGameSpec) (t : F.LSAGCor
       (F.lsagVerifyListDet_mem_spec t.ctx0.desc t.m t.ctx0.tagBase t.answers
         (spec.sigsOf (spec.decOut.decode t.detRun.1)) t.detRun.2.table t.detRun.2.hashCount
         (by dsimp only [LSAGCoreTrial.answers]; simp only [List.length_ofFn]; omega) hver1 hfg).1
-    obtain ⟨hs1, hs2, hs3⟩ := spec.hselAcc t.ctx0 (spec.decOut.decode t.detRun.1) t.detRun.2 hfmt
-      (by simpa only [hver1] using hcoreVer)
+    obtain ⟨hs1, hs2, hs3⟩ := spec.hselAcc t.ctx0 (spec.decOut.decode t.detRun.1) t.detRun.2
+      (congrArg (fun b : ZMod (F.order t.d) => F.encode t.d (b • F.generator t.d))
+        (ZMod.natCast_zmod_val t.beta).symm)
+      hfmt (by simpa only [hver1] using hcoreVer)
     rw [← hrawEq] at hs1 hs2 hs3
     have hvEq' : _ = t.ver spec := hvEq
     rw [hvEq'] at hvSpec hvCnt
@@ -667,12 +672,12 @@ private theorem lsag_forkProg_valid_of_argmax (spec : F.LSAGGameSpec) (t : F.LSA
       (List.ofFn t.ansVec)
     (OracleComp.validIndex t.Q_fork rw.2.length (OracleComp.forkNamedPosition rw)).isSome =
       true := by
-  let defaultAns : BitString t.m := fun _ => false
-  set wc := t.wc spec
-  set kStar := lsagArgmaxTag wc.1
-  set maxTag := wc.1.getD kStar 0
-  set qNextTag := wc.1.getD ((kStar + 1) % (t.sel spec).target.ring.length) 0
-  set s := t.seed kStar (qNextTag - 1)
+  dsimp only
+  generalize hkStar : lsagArgmaxTag (t.wc spec).1 = kStar at hposMax hposNext hmaxVer ⊢
+  generalize hqNext : (t.wc spec).1.getD ((kStar + 1) % (t.sel spec).target.ring.length) 0 =
+    qNextTag at hposNext ⊢
+  generalize hmax : (t.wc spec).1.getD kStar 0 = maxTag at hposMax hmaxVer
+  let s := t.seed kStar (qNextTag - 1)
   have hadv' : (F.lsagReplayCore t.M (F.lsagTypedSeedCtx t.n t.Q_adv s) s.tape).IsQueryBounded
       t.Q_adv := hadv
   obtain ⟨_, _, hcoreBody⟩ := F.lsagTypedForkCore_runWithAnswers spec.isLink t.M
@@ -689,36 +694,35 @@ private theorem lsag_forkProg_valid_of_argmax (spec : F.LSAGGameSpec) (t : F.LSA
       rfl rfl rfl rfl _ _ _
   have hguardS : ((t.sel spec).preOk && decide (0 < (t.sel spec).target.ring.length) &&
       decide (lsagTotalVerifyLen (t.sel spec).verifySigs ≤ t.Q_adv)) = true := by
-    simp [hhit.sel_preOk, hhit.ring_pos, hhit.sel_sigs, hhit.totalVer_le]
+    simp only [hhit.sel_preOk, hhit.ring_pos, hhit.sel_sigs, hhit.totalVer_le, decide_true,
+      Bool.and_true]
   rw [hdetSame, hselSame] at hcoreBody
   simp only [hguardS, ↓reduceIte] at hcoreBody
   rcases hcoreBody with ⟨hcore1, hverEqCnt⟩
   rw [hhit.sel_sigs] at hcore1 hverEqCnt
-  have hverEqCnt' : (t.ver spec).count = (OracleComp.runWithAnswers (fun _ : Fin t.m => false)
-      (F.lsagTypedForkCore spec.isLink t.M t.n t.m t.ringSize t.Q_adv t.Q_adv s)
-      (List.ofFn t.ansVec)).2.length := hverEqCnt
+  have hverSame : F.lsagVerifyListDet (F.lsagTypedSeedCtx t.n t.Q_adv s).desc t.m
+      (F.lsagTypedSeedCtx t.n t.Q_adv s).tagBase
+      (List.ofFn fun i => List.ofFn (t.ansVec i)) t.detRun.2.table t.detRun.2.hashCount
+      (spec.sigsOf (spec.decOut.decode t.detRun.1)) = t.ver spec := rfl
+  have hwcSame : F.lsagWalkTags (t.ver spec).table (F.lsagTypedSeedCtx t.n t.Q_adv s).desc t.m
+      (F.lsagTypedSeedCtx t.n t.Q_adv s).tagBase (t.sel spec).target = t.wc spec := rfl
+  rw [hverSame] at hcore1 hverEqCnt
+  rw [hwcSame, hkStar, hmax, hqNext] at hcore1
   dsimp only [lsagTypedForkProg]
-  rw [OracleComp.runWithAnswers_bind, hcore1]
-  have hcond : ((t.ver spec).ok && decide (kStar == kStar) && decide (0 < maxTag) &&
-      decide (0 < qNextTag) && decide (qNextTag - 1 == qNextTag - 1)) = true := by
-    simp [hhit.ver_ok, hposMax, hposNext]
+  rw [OracleComp.runWithAnswers_bind]
+  generalize hcoreRw : OracleComp.runWithAnswers (fun _ : Fin t.m => false)
+    (F.lsagTypedForkCore spec.isLink t.M t.n t.m t.ringSize t.Q_adv t.Q_adv s)
+    (List.ofFn t.ansVec) = coreRw at hcore1 hverEqCnt ⊢
+  rw [hcore1]
   have hcntLe := hhit.ver_cnt_le
   have hr1Cnt := hhit.hashCnt_le
   have hlenVer := hhit.totalVer_le
-  dsimp only
-  split_ifs with hif
-  · simp only [OracleComp.runWithAnswers_pure, List.append_nil,
-      OracleComp.forkNamedPosition, OracleComp.validIndex, Option.bind_some]
-    split_ifs with hlt
-    · rfl
-    · exfalso
-      apply hlt
-      change maxTag - 1 < t.Q_fork ∧ maxTag - 1 < (OracleComp.runWithAnswers
-        (fun _ : Fin t.m => false)
-        (F.lsagTypedForkCore spec.isLink t.M t.n t.m t.ringSize t.Q_adv t.Q_adv s)
-        (List.ofFn t.ansVec)).2.length
-      exact ⟨by omega, by omega⟩
-  · exact absurd hcond hif
+  dsimp only [s, LSAGCoreTrial.seed]
+  simp only [hhit.ver_ok, beq_self_eq_true, decide_true, decide_eq_true hposMax,
+    decide_eq_true hposNext, Bool.and_true, ↓reduceIte, OracleComp.runWithAnswers_pure,
+    List.append_nil, OracleComp.forkNamedPosition, OracleComp.validIndex, Option.bind_some,
+    dite_eq_left (⟨by omega, by omega⟩ : maxTag - 1 < t.Q_fork ∧ maxTag - 1 < coreRw.2.length),
+    Option.isSome_some]
 
 private theorem lsag_gameCoreProg_runWithAnswers_to_fork (spec : F.LSAGGameSpec)
     (t : F.LSAGCoreTrial) (hqFork : t.Q_adv + t.Q_adv + 1 = t.Q_fork)
@@ -810,12 +814,11 @@ private theorem lsag_idealGame_toReal_le_fork (spec : F.LSAGGameSpec)
   refine bind_apply_le_const_mul _ _ _ _ fun ansVec _ => ?_
   let t : F.LSAGCoreTrial :=
     ⟨M, n, chalBits n, ringSize n, Q_adv, Q_fork, d, beta, sks, tape, simBanks, ansVec⟩
-  change (PMF.pure (OracleComp.runWithAnswers defaultAns
+  set b := (OracleComp.runWithAnswers defaultAns
     (F.lsagGameCoreProg spec M n (chalBits n) (ringSize n) Q_adv Q_adv (t.seed 0 0))
-    (List.ofFn ansVec)).1) true ≤ _
-  cases hval : (OracleComp.runWithAnswers defaultAns
-      (F.lsagGameCoreProg spec M n (chalBits n) (ringSize n) Q_adv Q_adv (t.seed 0 0))
-      (List.ofFn ansVec)).1 with
+    (List.ofFn ansVec)).1
+  change (PMF.pure b) true ≤ _
+  cases hval : b with
   | false => simp
   | true =>
     obtain ⟨kStar, qNextIdx, hk, hq, hvalid⟩ := F.lsag_gameCoreProg_runWithAnswers_to_fork spec
@@ -865,17 +868,8 @@ private theorem closeTo_lsagGenericDLAdversary_ideal (isLink : Bool)
           (maxVerify n) (Q_fork n) (coinBudget n) d uWord iTarget)
       (((1 + ringSize n + Q_adv n * ringMax n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) := by
   have hbeta := F.lsag_closeTo_sampleExp_val n d
-  have hsks0 : CloseTo (PMF.iid (ProbComp.eval (F.sampleExp n d)) (ringSize n))
-      (PMF.iid ((PMF.uniformOfFintype (ZMod (F.order d))).map ZMod.val) (ringSize n))
-      (((ringSize n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) := by
-    rw [ENNReal.coe_mul, ENNReal.coe_natCast]
-    exact hbeta.iid (ringSize n)
-  have hbanks0 : CloseTo
-      (PMF.iid (ProbComp.eval (F.lsagSampleBank n d (chalBits n) (ringMax n))) (Q_adv n))
-      (PMF.iid (F.lsagIdealSignBankPMF d (chalBits n) (ringMax n)) (Q_adv n))
-      (((Q_adv n : ℕ) : ℝ≥0) * (((ringMax n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ≥0) := by
-    rw [ENNReal.coe_mul, ENNReal.coe_natCast]
-    exact (F.closeTo_lsagSampleBank_ideal n d (chalBits n) (ringMax n)).iid (Q_adv n)
+  have hsks0 := hbeta.iid (ringSize n)
+  have hbanks0 := (F.closeTo_lsagSampleBank_ideal n d (chalBits n) (ringMax n)).iid (Q_adv n)
   have hans : PMF.iid (BitString.uniformList (chalBits n)) (Q_fork n) =
       (PMF.uniformOfFintype (Fin (Q_fork n) → BitString (chalBits n))).map
         fun ans i => List.ofFn (ans i) := by
@@ -883,8 +877,8 @@ private theorem closeTo_lsagGenericDLAdversary_ideal (isLink : Bool)
   simp only [lsagGenericDLAdversary, lsagSampleKeys, lsagSampleBanks, ProbComp.eval_bind,
     ProbComp.eval_map, BitString.eval_sampleList, ProbComp.eval_replicate_iid, hans, pmf_norm]
   have herr : ((((1 + ringSize n + Q_adv n * ringMax n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) :
-      ℝ≥0∞) = (1 / 2 ^ n : ℝ≥0) + ((((ringSize n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) +
-        (((Q_adv n : ℕ) : ℝ≥0) * (((ringMax n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
+      ℝ≥0∞) = (1 / 2 ^ n : ℝ≥0) + ((ringSize n : ℝ≥0∞) * (1 / 2 ^ n : ℝ≥0) +
+        (Q_adv n : ℝ≥0∞) * (((ringMax n : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0)) := by
     push_cast
     ring
   rw [herr]
@@ -1088,8 +1082,9 @@ private theorem lsag_realGame_succProb_arith
           ((pDL : ℝ) + ((1 + ringSizeN + Q_adv * ringMax : ℕ) : ℝ) / 2 ^ n))) := by
   have hKmul := mul_le_mul_of_nonneg_left htr
     (by positivity : (0 : ℝ) ≤ (dyadicSize Q_adv * dyadicSize Q_fork : ℕ))
-  ennreal_to_real at hKmul
-  rw [add_zero, Nat.cast_mul,
+  rw [ENNReal.toReal_div, ENNReal.coe_toReal, ENNReal.toReal_natCast, ENNReal.toReal_mul,
+    ENNReal.toReal_natCast, ENNReal.toReal_add ENNReal.coe_ne_top ENNReal.coe_ne_top,
+    ENNReal.coe_toReal, ENNReal.coe_toReal, ENNReal.toReal_zero, add_zero, Nat.cast_mul,
     mul_div_cancel₀ _ (mul_ne_zero
       (Nat.cast_ne_zero.mpr (Probability.dyadicSize_pos Q_adv).ne')
       (Nat.cast_ne_zero.mpr (Probability.dyadicSize_pos Q_fork).ne')),
@@ -1100,8 +1095,7 @@ private theorem lsag_realGame_succProb_arith
       ≤ (pIdeal : ℝ) + _ := hworld
     _ ≤ _ + _ := add_le_add hKmul le_rfl
     _ = _ := by
-        rw [← mul_assoc (Q_fork : ℝ) (dyadicSize ringSizeN : ℝ), mul_one_div]
-        ring
+        rw [add_comm, ← mul_assoc (Q_fork : ℝ) (dyadicSize ringSizeN : ℝ), mul_one_div]
 
 private theorem lsag_realGame_succProb_le (spec : F.LSAGGameSpec)
     (setup : ℕ → PMF F.Desc) (ringSize chalBits : ℕ → ℕ)
@@ -1397,11 +1391,18 @@ namespace PrimeOrderGroupFamily
 
 open DecodablePrimeOrderGroupFamily
 
-/-- **Intermediate step toward Liu–Wei–Wong (ACISP 2004, `#5293`, `#640`): word-level LSAG
-signatures are honest-ring, fixed-tag-base EUF-CMA secure in the random-oracle model under
-`DiscreteLog`.** Any uniform oracle-PPT forger making adaptive `Hash` and `Sign` queries against
-`lsagKeysGen` and fixed `lsagTagBaseGen` (without a `Corrupt` oracle) produces a fresh forgery
-over a ring of honest setup keys `pkList` with negligible probability. -/
+/-- **Intermediate step toward Liu-Wei-Wong (ACISP 2004, `#5293`, `#640`): asymptotic word-level
+LSAG honest-ring, fixed-tag-base EUF-CMA security in the random-oracle model under `DiscreteLog`.**
+Any uniform oracle-PPT forger making adaptive `Hash` and `Sign` queries against `lsagKeysGen` and
+fixed `lsagTagBaseGen` (without a `Corrupt` oracle) produces a fresh forgery over a ring of honest
+setup keys `pkList` with negligible probability.
+
+Requires a growing-order `DecodablePrimeOrderGroupFamily` so that `DiscreteLog`, `hchal_ord`, and
+`hchal_neg` are jointly satisfiable; on any fixed-order curve (`ristretto255`, `P-256`, `P-384`),
+both premises and asymptotic conclusion are refuted, and fixed-curve `< 1` security requires
+explicit quantitative profile bounds strictly below `F.order ()` supplied to
+`lsagEufCma_succWithin_of_withinDiscreteLogControl` (or `lsagEufCmaGame_succProb_le`) or a
+bounded-width concrete model. -/
 theorem DiscreteLog.lsagFixedBaseHonestRingEufCmaSecure {F : DecodablePrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} (hDL : F.toPrimeOrderGroupFamily.DiscreteLog setup)
     {ringSize chalBits : ℕ → ℕ}
@@ -1416,12 +1417,20 @@ theorem DiscreteLog.lsagFixedBaseHonestRingEufCmaSecure {F : DecodablePrimeOrder
     F.discreteLog_lsagGenericSecure F.lsagEufCmaSpec setup hDL hring hchal hchal_ord hchal_neg
       hdesc hprog
 
-/-- **Intermediate step toward Liu–Wei–Wong (ACISP 2004, `#5293`, `#640`): word-level LSAG
-signatures are fixed-tag-base computationally `t`-linkable against adversary-supplied witnessed
-`(pk, sk)` pairs in the random-oracle model under `DiscreteLog`.** Any uniform oracle-PPT adversary
-returning valid witnessed `(pk, sk)` pairs chosen at game end (`lsagValidCorruptPairs`) and strictly
-more valid pairwise-unlinked signatures over `pkList ∪ corruptPks` than `#corrupt + #signedHonest`
-succeeds with negligible probability (against fixed setup tag base `h` vs. `H₂(ring)`). -/
+/-- **Intermediate step toward Liu-Wei-Wong (ACISP 2004, `#5293`, `#640`): asymptotic word-level
+LSAG fixed-tag-base computational `t`-linkability against adversary-supplied witnessed `(pk, sk)`
+pairs in the random-oracle model under `DiscreteLog`.** Any uniform oracle-PPT adversary returning
+valid witnessed `(pk, sk)` pairs chosen at game end (`lsagValidCorruptPairs`) and strictly more
+valid pairwise-unlinked signatures over `pkList ∪ corruptPks` than distinct corrupted or
+`Sign`-queried honest keys appearing across `out.sigs` (`usedPks`) succeeds with negligible
+probability (against fixed setup tag base `h` vs. `H₂(ring)`).
+
+Requires a growing-order `DecodablePrimeOrderGroupFamily` so that `DiscreteLog`, `hchal_ord`, and
+`hchal_neg` are jointly satisfiable; on any fixed-order curve (`ristretto255`, `P-256`, `P-384`),
+both premises and asymptotic conclusion are refuted, and fixed-curve `< 1` security requires
+explicit quantitative profile bounds strictly below `F.order ()` supplied to
+`lsagLinkability_succWithin_of_withinDiscreteLogControl` (or `lsagLinkabilityGame_succProb_le`) or
+a bounded-width concrete model. -/
 theorem DiscreteLog.lsagFixedBaseWitnessedLinkableSecure {F : DecodablePrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} (hDL : F.toPrimeOrderGroupFamily.DiscreteLog setup)
     {ringSize chalBits : ℕ → ℕ}

@@ -29,12 +29,15 @@ Theorem 3.1; [BonehShoup2023], Section 10.6.1, Fact 10.3); the discrete-logarith
 
 ## Main definitions
 
-* `Cslib.Crypto.PrimeOrderGroupFamily.extractNat`: the witness `(c - c')⁻¹ (z - z')` modulo `q`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.extractNat`: the witness `(c - c')⁻¹ (z - z')` modulo `q`
+  (compiled via `Cslib.Crypto.PrimeOrderGroupFamily.extractNatImpl` using `Nat.powMod`).
 * `Cslib.Crypto.PrimeOrderGroupFamily.extractNatOrZero`: guarded `extractNat` returning `0` when
   `c ≡ c' (mod q)`, matching `ZMod.inv_zero = 0` for every prime `q` (including `q = 2`).
 
 ## Main results
 
+* `Cslib.Crypto.PrimeOrderGroupFamily.extractNat_eq_extractNatImpl`: `@[csimp]` identity
+  evaluating the `(q - 2)`nd power in `extractNat` via `Nat.powMod`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.extractNat_cast`: modulo a prime `q`, `extractNat` is
   `(c - c')⁻¹ (z - z')` whenever `c` and `c'` are distinct modulo `q`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.extractNat_zmod_val`: canonical `ZMod q` form of
@@ -67,6 +70,16 @@ open Turing.MultiTapeTM
 @[expose] def extractNat (q c z c' z' : ℕ) : ℕ :=
   ((c % q + q - c' % q) % q) ^ (q - 2) % q * ((z % q + q - z' % q) % q) % q
 
+/-- Compiler implementation of `extractNat` using binary modular exponentiation (`Nat.powMod`) so
+the `(q - 2)`nd power reduces modulo `q` at every squaring step. -/
+def extractNatImpl (q c z c' z' : ℕ) : ℕ :=
+  Nat.powMod ((c % q + q - c' % q) % q) (q - 2) q * ((z % q + q - z' % q) % q) % q
+
+/-- Proved compiler replacement of `extractNat` by `extractNatImpl`. -/
+@[csimp] theorem extractNat_eq_extractNatImpl : @extractNat = @extractNatImpl := by
+  funext q c z c' z'
+  simp only [extractNat, extractNatImpl, Nat.powMod_def]
+
 /-- Fermat's little theorem gives the inverse in `extractNat`: modulo a prime `q`, it is
 `(c - c')⁻¹ (z - z')` whenever `c` and `c'` are distinct modulo `q`. -/
 theorem extractNat_cast {q : ℕ} [Fact q.Prime] {c z c' z' : ℕ}
@@ -77,7 +90,7 @@ theorem extractNat_cast {q : ℕ} [Fact q.Prime] {c z c' z' : ℕ}
       (Nat.le_add_left _ _)), Nat.cast_add, ZMod.natCast_mod, ZMod.natCast_mod, ZMod.natCast_self,
       add_zero]
   simp only [extractNat, Nat.cast_mul, ZMod.natCast_mod, Nat.cast_pow, hsub,
-    ZMod.pow_card_sub_two_eq_inv (sub_ne_zero.mpr hc)]
+    Cslib.ForMathlib.ZMod.pow_card_sub_two_eq_inv (sub_ne_zero.mpr hc)]
 
 /-- Modulo a prime `q`, `extractNat` on canonical `ZMod q` representatives computes
 `(c - c')⁻¹ * (z - z')` whenever `c ≠ c'`. -/

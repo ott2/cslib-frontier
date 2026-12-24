@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Circuit.Boolean.CircuitDagCache
 import CslibFrontier.Computability.Circuit.Encoding.EntryLookup
-import Mathlib.Data.Nat.Log
 
 /-!
 # Gate and output lookup in balanced circuit codes
@@ -90,11 +89,6 @@ private theorem dag_sum_range_add (f : ℕ → ℕ) (lo len : ℕ) :
       ((List.range lo).map f).sum + ((List.range' lo len).map f).sum := by
   rw [List.range_add, List.map_append, List.sum_append, List.range'_eq_map_range, List.map_map]
 
-private theorem dagPrefix_succ (q : List (Op × List ℕ) × List ℕ → ℕ)
-    (B : ℕ → List (Op × List ℕ) × List ℕ) (t : ℕ) :
-    dagPrefix q B (t + 1) = dagPrefix q B t + q (B t) := by
-  simp [dagPrefix, List.range_succ]
-
 section Intervals
 
 /-- The balanced code of members `lo, …, lo + len - 1`. -/
@@ -160,6 +154,29 @@ theorem two_mul_halves_le_two_pow {fuel len : ℕ} (h₁ : 2 ≤ len) (h₂ : 2 
 has `sop` gates. -/
 @[expose] def dagBalSize (sop : ℕ) (fam : F) (lo len : ℕ) : ℕ :=
   memberSizeSum fam (lo + len) - memberSizeSum fam lo + (len - 1) * sop
+
+/-- A one-member interval has the member's gate count. -/
+theorem dagBalSize_one (sop : ℕ) (fam : F) (lo : ℕ) :
+    dagBalSize sop fam lo 1 = (DagCodeFamily.member fam lo).1.length := by
+  rw [dagBalSize, DagCodeFamilySums.memberSizeSum_eq, DagCodeFamilySums.memberSizeSum_eq,
+    dagPrefix_succ, Nat.add_sub_cancel_left, Nat.sub_self, Nat.zero_mul, Nat.add_zero]
+
+/-- The two halves of an interval of at least two members, and the operator that joins them, have
+the gate count of the interval. -/
+theorem dagBalSize_halves (sop : ℕ) (fam : F) (lo : ℕ) {len : ℕ} (hlen : 2 ≤ len) :
+    dagBalSize sop fam lo (len / 2) + dagBalSize sop fam (lo + len / 2) (len - len / 2) + sop =
+      dagBalSize sop fam lo len := by
+  have left := dagPrefix_mono (q := (·.1.length)) (B := DagCodeFamily.member fam)
+    (show lo ≤ lo + len / 2 by omega)
+  have right := dagPrefix_mono (q := (·.1.length)) (B := DagCodeFamily.member fam)
+    (show lo + len / 2 ≤ lo + len by omega)
+  have ops : (len - 1) * sop = (len / 2 - 1) * sop + (len - len / 2 - 1) * sop + sop := by
+    rw [← Nat.add_mul, ← Nat.succ_mul]
+    congr 1
+    omega
+  simp only [dagBalSize, DagCodeFamilySums.memberSizeSum_eq,
+    show lo + len / 2 + (len - len / 2) = lo + len by omega, ops]
+  omega
 
 /-- The output count of the balanced code of members `[lo, lo + len)`, for `len ≥ 1`, where `op`
 has `oop` outputs. -/

@@ -23,10 +23,11 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Strict-PPT closure of UC linking
 
-Library infrastructure toward #6043 (no cited result): proves that linking a strict-PPT UC
-environment with a strict-PPT machine family preserves `Environment.IsPPT` when a polynomial-time
-computable cap covers every reply on their interaction. A machine-wide reply bound
-(`Machine.IsReplyBounded`) gives such a cap for every caller.
+This module proves that linking a strict-PPT UC environment with a strict-PPT machine family
+preserves `Environment.IsPPT` when a polynomial-time computable cap covers every reply on their
+interaction. A machine-wide reply bound (`Machine.IsReplyBounded`) gives such a cap for every
+caller. All definitions and results in this module are original library infrastructure (no cited
+definition or result).
 
 ## Modelling decisions and restrictions
 
@@ -81,6 +82,8 @@ the specified caller reaches only replies covered by an efficiently computable c
   `Cslib.Crypto.Protocols.UC.Machine.IsReplyBounded.hybridSim`: structural transfer lemmas for
   static-corruption routing, right-side interface lifting, hybrid protocol wrapping, and hybrid
   simulator lifting.
+* `Cslib.Crypto.Protocols.UC.Computational.ReplyCap.compSim`: composing an adversary with a
+  globally reply-bounded simulator preserves `Computational.ReplyCap` on `liftAdversary`.
 * `Cslib.Crypto.Protocols.UC.Machine.isOraclePPTOn_lowerWith_link` and
   `Cslib.Crypto.Protocols.UC.Environment.IsPPT.isOraclePPTOn_lowerWith_link`: linking a strict-PPT
   distinguisher or environment with any reply-bounded strict-PPT machine family yields a uniform
@@ -100,9 +103,9 @@ open Turing.MultiTapeTM Cslib.Probability
 
 /-! ### Message-bound predicates -/
 
-/-- Library construction (no cited definition): every encoded reply that the machine family `M`
-exports, in any activation from any state with imported replies read up to `p.replyBound` bits,
-has length at most a polynomial in `(encPPTParam n p).length` alone. -/
+/-- Every encoded reply that the machine family `M` exports, in any activation from any state with
+imported replies read up to `p.replyBound` bits, has length at most a polynomial in
+`(encPPTParam n p).length` alone. -/
 @[expose] def Machine.IsReplyBounded {n : ℕ} {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
     (M : ℕ → Finset (Fin n) → Machine I E) (iI : WordInterface I) (iE : WordInterface E) : Prop :=
   ∃ bound : PPTParam n → ℕ,
@@ -114,9 +117,8 @@ has length at most a polynomial in `(encPPTParam n p).length` alone. -/
 
 /-! ### Transfer lemmas -/
 
-/-- Library infrastructure (no cited result): static-corruption routing preserves
-`Machine.IsReplyBounded`; every routed reply is either a party/network reply from `M` (possibly
-tagged with one sum bit) or a constant `none` reply. -/
+/-- Static-corruption routing preserves `Machine.IsReplyBounded`; every routed reply is either a
+party/network reply from `M` (possibly tagged with one sum bit) or a constant `none` reply. -/
 theorem Machine.IsReplyBounded.routeCorrupt {n : ℕ} {ιI : Type} {I : ιI → Type}
     {In Out NetQ NetR : Type} {iI : WordInterface I}
     {party : WordPort (Fin n × In) (Option Out)} {netPort : WordPort NetQ NetR}
@@ -144,9 +146,8 @@ theorem Machine.IsReplyBounded.routeCorrupt {n : ℕ} {ιI : Type} {I : ιI → 
     rw [encSum_inr, List.length_cons]
     exact Nat.succ_le_succ ((hle p (.inr nq) s y hy).trans (Nat.le_add_right _ _))
 
-/-- Library infrastructure (no cited result): a reply word truncated at `p.replyBound`, decoded and
-re-encoded through a `WordInterface`, has length at most a polynomial in
-`(encPPTParam n p).length`. -/
+/-- A reply word truncated at `p.replyBound`, decoded and re-encoded through a `WordInterface`, has
+length at most a polynomial in `(encPPTParam n p).length`. -/
 theorem WordInterface.exists_polyBounded_reply_take {n : ℕ} {ι : Type} {E : ι → Type}
     (I : WordInterface E) :
     ∃ bound : PPTParam n → ℕ, PolyBounded (fun p => (encPPTParam n p).length) bound ∧
@@ -173,9 +174,8 @@ theorem exists_word_of_mem_support_lowerWith_query_bind_pure
     ⟨_, ⟨_, ⟨w, -, rfl⟩, rfl⟩, rfl⟩
   exact ⟨w, rfl⟩
 
-/-- Library infrastructure (no cited result): the forwarding machine `Machine.id` is
-`Machine.IsReplyBounded`: each exported reply is an imported reply truncated at `p.replyBound`
-and re-encoded. -/
+/-- The forwarding machine `Machine.id` is `Machine.IsReplyBounded`: each exported reply is an
+imported reply truncated at `p.replyBound` and re-encoded. -/
 theorem Machine.isReplyBounded_id {n : ℕ} {ι : Type} {E : ι → Type} (I : WordInterface E) :
     Machine.IsReplyBounded (n := n) (fun _ _ => Machine.id E) I I := by
   obtain ⟨bound, hpoly, hle⟩ := I.exists_polyBounded_reply_take (n := n)
@@ -183,10 +183,9 @@ theorem Machine.isReplyBounded_id {n : ℕ} {ι : Type} {E : ι → Type} (I : W
   obtain ⟨w, hw⟩ := exists_word_of_mem_support_lowerWith_query_bind_pure I p.replyBound q s hx
   exact hw ▸ hle p q w
 
-/-- Library infrastructure (no cited result): lifting a reply-bounded machine family past a left
-pass-through interface preserves `Machine.IsReplyBounded`; forwarded left-channel replies are
-normalized from at most `p.replyBound` bits in polynomial time, and right-channel replies are
-bounded by `M`'s bound. -/
+/-- Lifting a reply-bounded machine family past a left pass-through interface preserves
+`Machine.IsReplyBounded`; forwarded left-channel replies are normalized from at most `p.replyBound`
+bits in polynomial time, and right-channel replies are bounded by `M`'s bound. -/
 theorem Machine.IsReplyBounded.liftRight {n : ℕ} {ιL ιR ιE : Type}
     {L : ιL → Type} {R : ιR → Type} {E : ιE → Type}
     {iL : WordInterface L} {iR : WordInterface R} {iE : WordInterface E}
@@ -208,10 +207,9 @@ theorem Machine.IsReplyBounded.liftRight {n : ℕ} {ιL ιR ιE : Type}
     rw [support_lowerWith_liftRightProgram iL iR] at hx
     exact (hle p qE s' x hx).trans (Nat.le_add_right _ _)
 
-/-- Library infrastructure (no cited result), toward #6043: `UC.hybridWrapWith` preserves
-`Machine.IsReplyBounded` for any composed network port `compNet` whose reply encoding agrees with
-`WordPort.sum net nq`, whenever `lift` commutes with `Functor.map`, preserves lowered support, and
-`subQuery` forwards directly to an imported `iO` query. -/
+/-- `UC.hybridWrapWith` preserves `Machine.IsReplyBounded` for any composed network port `compNet`
+whose reply encoding agrees with `WordPort.sum net nq`, whenever `lift` commutes with `Functor.map`,
+preserves lowered support, and `subQuery` forwards directly to an imported `iO` query. -/
 theorem Machine.IsReplyBounded.hybridWrapWithEquiv
     {n : ℕ} {In Out NetQ NetR CompNetQ NQ NR : Type}
     {ιI ιO : Type} {I : ιI → Type} {O : ιO → Type}
@@ -271,9 +269,9 @@ theorem Machine.IsReplyBounded.hybridWrapWithEquiv
       rw [hreply]
       enc_len [WordPort.sum] at h1 ⊢
 
-/-- Library infrastructure (no cited result), toward #6043: `UC.hybridWrapWith` (for
-`splitNet = id`) preserves `Machine.IsReplyBounded` whenever `lift` commutes with `Functor.map`,
-preserves lowered support, and `subQuery` forwards directly to an imported `iO` query. -/
+/-- `UC.hybridWrapWith` (for `splitNet = id`) preserves `Machine.IsReplyBounded` whenever `lift`
+commutes with `Functor.map`, preserves lowered support, and `subQuery` forwards directly to an
+imported `iO` query. -/
 theorem Machine.IsReplyBounded.hybridWrapWith
     {n : ℕ} {In Out NetQ NetR NQ NR : Type}
     {ιI ιO : Type} {I : ιI → Type} {O : ιO → Type}
@@ -298,9 +296,8 @@ theorem Machine.IsReplyBounded.hybridWrapWith
   h.hybridWrapWithEquiv (WordPort.sum net nq) lift (fun x => x) subQuery (fun _ => rfl)
     hlift_map hlift_supp fwd hsub
 
-/-- Library infrastructure (no cited result), toward #6043: `hybridWrap` preserves
-`Machine.IsReplyBounded`; network replies gain one sum bit, and forwarded subroutine-network replies
-are bounded as for `Machine.id`. -/
+/-- `hybridWrap` preserves `Machine.IsReplyBounded`; network replies gain one sum bit, and forwarded
+subroutine-network replies are bounded as for `Machine.id`. -/
 theorem Machine.IsReplyBounded.hybridWrap
     {n : ℕ} {In Out NetQ NetR SubIn SubOut NQ NR : Type}
     {ρ : HybridProtocol n In Out NetQ NetR SubIn SubOut}
@@ -359,9 +356,8 @@ private theorem hybridSim_pass_reply_le
     | inr rs =>
       exact Nat.le_add_left _ _
 
-/-- Library infrastructure (no cited result), toward #6043: `hybridSim` preserves
-`Machine.IsReplyBounded`; forwarded outer replies are re-encoded from the `replyBound`-truncated
-reply word, and subroutine replies add 2 sum-tag bits. -/
+/-- `hybridSim` preserves `Machine.IsReplyBounded`; forwarded outer replies are re-encoded from the
+`replyBound`-truncated reply word, and subroutine replies add 2 sum-tag bits. -/
 theorem Machine.IsReplyBounded.hybridSim
     {n : ℕ} {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
     (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
@@ -527,11 +523,10 @@ theorem RepliesFitOn.query_of_run_eq_pure
       supp_cases hx [runWith_lowerWith_empty, hEq, Machine.closeEval_pure, PMF.pure_map]
       exact hk)
 
-/-- Library infrastructure (no cited result): truncating every reply of a stateful step function
-`step` to `L` bits does not change an observation `obs` at the end of a run when an invariant
-`inv` holds, `step` matches a reference machine `mR` on supports while `live` holds, `mR`'s
-replies fit in `L` bits along the run (`RepliesFitOn`), and once `¬ live` the observation is
-frozen regardless of replies. -/
+/-- Truncating every reply of a stateful step function `step` to `L` bits does not change an
+observation `obs` at the end of a run when an invariant `inv` holds, `step` matches a reference
+machine `mR` on supports while `live` holds, `mR`'s replies fit in `L` bits along the run
+(`RepliesFitOn`), and once `¬ live` the observation is frozen regardless of replies. -/
 theorem RepliesFitOn.map_runWith_window_of_frozen
     {ιI ιE α : Type} {I : ιI → Type} {E : ιE → Type}
     {mR : Machine I E} {iI : WordInterface I} (iE : WordInterface E) {b L : ℕ}
@@ -583,8 +578,8 @@ theorem RepliesFitOn.map_runWith_window_of_frozen
     · rw [ProbOracleComp.map_runWith_of_frozen winStep (fun u => ¬ live u) obs hdeadW _ _ hl',
         ProbOracleComp.map_runWith_of_frozen step (fun u => ¬ live u) obs hdead _ _ hl']
 
-/-- Library infrastructure (no cited result): an activation of a machine composition `A.comp P`
-whose outer activation returns immediately leaves `P`'s state unchanged. -/
+/-- An activation of a machine composition `A.comp P` whose outer activation returns immediately
+leaves `P`'s state unchanged. -/
 theorem Machine.comp_handle_of_pure {ιI ιJ ιE : Type} {I : ιI → Type} {J : ιJ → Type}
     {E : ιE → Type} (A : Machine J E) (P : Machine I J) {q : ιE} {sA : A.State}
     {x : E q × A.State} (h : (A.handle q).run sA = pure x) (sP : P.State) :
@@ -592,9 +587,8 @@ theorem Machine.comp_handle_of_pure {ιI ιJ ιE : Type} {I : ιI → Type} {J :
   change Equiv.prodAssoc _ _ _ <$> P.runFrom ((A.handle q).run sA) sP = _
   uc_norm [h]
 
-/-- Library infrastructure (no cited result): an activation of a machine composition `A.comp P`
-whose outer activation makes a single query `rq` and returns `f r` evaluates `(P.handle rq).run sP`
-and feeds its reply into `f`. -/
+/-- An activation of a machine composition `A.comp P` whose outer activation makes a single query
+`rq` and returns `f r` evaluates `(P.handle rq).run sP` and feeds its reply into `f`. -/
 theorem Machine.comp_handle_of_query {ιI ιJ ιE : Type} {I : ιI → Type} {J : ιJ → Type}
     {E : ιE → Type} (A : Machine J E) (P : Machine I J) {q : ιE} {sA : A.State} {rq : ιJ}
     {f : J rq → E q × A.State}
@@ -605,9 +599,9 @@ theorem Machine.comp_handle_of_query {ιI ιJ ιE : Type} {I : ιI → Type} {J 
   change Equiv.prodAssoc _ _ _ <$> P.runFrom ((A.handle q).run sA) sP = _
   uc_norm [h]
 
-/-- Library infrastructure (no cited result): a word-level activation `wordHandle` at the canonical
-channel and request of a typed query `q`, from an encoded state `enc s`, equals the lowered typed
-activation with its reply and next state encoded. -/
+/-- A word-level activation `wordHandle` at the canonical channel and request of a typed query `q`,
+from an encoded state `enc s`, equals the lowered typed activation with its reply and next state
+encoded. -/
 theorem wordHandle_canonical {n : ℕ} {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
     (M : ℕ → Finset (Fin n) → Machine I E) (iI : WordInterface I) (iE : WordInterface E)
     (codec : StateCodec M) (p : PPTParam n) (q : ιE) (s : (M p.secParam p.corrupted).State) :
@@ -683,10 +677,10 @@ theorem runWith_wordHandle_lowerWith_eq_runWith_lowerWith_runFrom_of_repliesFit
     rw [List.take_of_length_le (fits x hx), iE.decodeReply_reply]
     exact ih x hx
 
-/-- Library infrastructure (no cited result): a caller-specific cap suffices for strict-PPT linking
-over an arbitrary exported `WordInterface iE`. Its unary value must be efficiently computable from
-the original environment parameters, and for each imported oracle and supported initial machine
-state, the caller must respect the cap along every supported continuation. -/
+/-- A caller-specific cap suffices for strict-PPT linking over an arbitrary exported
+`WordInterface iE`. Its unary value must be efficiently computable from the original environment
+parameters, and for each imported oracle and supported initial machine state, the caller must
+respect the cap along every supported continuation. -/
 theorem Machine.isOraclePPTOn_lowerWith_link_of_reachable
     {n : ℕ} {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
     {iI : WordInterface I} {iE : WordInterface E}
@@ -742,6 +736,112 @@ theorem Environment.IsPPT.isOraclePPTOn_lowerWith_link_of_reachable
         ProbOracleComp.lowerWith iI e.replyBound ((M e.secParam C).link (Z e.secParam e.aux))) :=
   Machine.isOraclePPTOn_lowerWith_link_of_reachable hZ hM C cap hcap hreach
 
+private theorem runWith_lowerWith_liftComp_eq
+    {n : ℕ} {In Out NetQ₁ NetR₁ NetQ₂ NetR₂ α State : Type}
+    {party : WordPort (Fin n × In) (Option Out)}
+    {net₁ : WordPort NetQ₁ NetR₁} {net₂ : WordPort NetQ₂ NetR₂}
+    (D : Machine (netSpec NetQ₂ NetR₂) (netSpec NetQ₁ NetR₁)) (b L : ℕ)
+    (hbd : ∀ q s (x : _ × D.State),
+      x ∈ OracleComp.support (ProbOracleComp.lowerWith (WordInterface.exec party net₂) b
+        (((liftAdversary D).handle q).run s)) →
+      ((WordInterface.exec party net₁).reply q x.1).length ≤ L)
+    (oI : (WordInterface.exec party net₂).Channel × List Bool → StateT State PMF (List Bool))
+    (prog : ProbOracleComp (execSpec n In Out NetQ₁ NetR₁) α) (sD : D.State) (sO : State) :
+    let i₁ := WordInterface.exec party net₁
+    let i₂ := WordInterface.exec party net₂
+    let oR : i₁.Channel × List Bool → StateT (D.State × State) PMF (List Bool) :=
+      fun cw st =>
+        let q := i₁.decodeQuery cw.1 cw.2
+        (ProbOracleComp.runWith oI
+          (ProbOracleComp.lowerWith i₂ b (((liftAdversary D).handle q).run st.1)) st.2).map
+          fun x => (i₁.reply q x.1.1, (x.1.2, x.2))
+    (ProbOracleComp.runWith oR (ProbOracleComp.lowerWith i₁ L prog) (sD, sO)).map
+        (fun x => ((x.1, x.2.1), x.2.2)) =
+      ProbOracleComp.runWith oI
+        (ProbOracleComp.lowerWith i₂ b ((liftAdversary D).runFrom prog sD)) sO := by
+  intro i₁ i₂ oR
+  induction prog generalizing sD sO with
+  | pure a =>
+    change (ProbOracleComp.runWith oR (ProbOracleComp.lowerWith i₁ L (pure a)) (sD, sO)).map _ = _
+    uc_norm [ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure, ProbOracleComp.runWith_pure]
+  | liftBind op cont ih =>
+    cases op with
+    | inl k =>
+      uc_norm [show PFunctor.FreeM.liftBind (Sum.inl k : ℕ ⊕ _) cont =
+        (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) from rfl, ProbOracleComp.lowerWith,
+        ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample, ProbOracleComp.runWith_bind,
+        ProbOracleComp.runWith_sample, ProbOracleComp.runWith_map]
+      exact congrArg _ (funext fun a => ih a sD sO)
+    | inr q =>
+      uc_norm [show PFunctor.FreeM.liftBind (Sum.inr q : ℕ ⊕ _) cont =
+        (ProbOracleComp.query q >>= cont) from rfl, ProbOracleComp.lowerWith,
+        ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, WordInterface.lowerQuery,
+        ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, oR]
+      rw [i₁.decodeQuery_request]
+      refine PMF.bind_congr_on_support _ _ _ fun x hx => ?_
+      rw [List.take_of_length_le (hbd q sD x.1 (ProbOracleComp.mem_support_of_mem oI hx)),
+        i₁.decodeReply_reply]
+      exact ih x.1.1 x.1.2 x.2
+
+private theorem liftAdversary_comp_handle {n : ℕ} {In Out NetQ₁ NetR₁ NetQ₂ NetR₂ AdvQ AdvR : Type}
+    (D : Machine (netSpec NetQ₂ NetR₂) (netSpec NetQ₁ NetR₁))
+    (A : Machine (netSpec NetQ₁ NetR₁) (netSpec AdvQ AdvR))
+    (q : Fin n × In ⊕ AdvQ) (sA : A.State) (sD : D.State) :
+    ((liftAdversary (n := n) (In := In) (Out := Out) (A.comp D)).handle q).run (sA, sD) =
+      Equiv.prodAssoc _ _ _ <$>
+        (liftAdversary D).runFrom (((liftAdversary A).handle q).run sA) sD := by
+  cases q with
+  | inl p =>
+    dsimp only [liftAdversary, Machine.liftRight, Machine.comp, StateT.lift, StateT.run]
+    uc_norm [bind_pure_comp, Machine.runFrom_query]
+  | inr e =>
+    exact (Machine.liftRightProgram_map _ _ _).trans
+      (congrArg _ (Machine.runFrom_liftRight_liftRightProgram _ D ((A.handle e).run sA) sD).symm)
+
+private theorem repliesFitOn_compSim_of_replyBounded
+    {n : ℕ} {In Out NetQ₁ NetR₁ NetQ₂ NetR₂ AdvQ AdvR α State : Type}
+    {party : WordPort (Fin n × In) (Option Out)}
+    {net₁ : WordPort NetQ₁ NetR₁} {net₂ : WordPort NetQ₂ NetR₂} {control : WordPort AdvQ AdvR}
+    (D : Machine (netSpec NetQ₂ NetR₂) (netSpec NetQ₁ NetR₁))
+    (A : Machine (netSpec NetQ₁ NetR₁) (netSpec AdvQ AdvR))
+    (b L_D L_A : ℕ)
+    (hbd : ∀ q s (x : _ × D.State),
+      x ∈ OracleComp.support (ProbOracleComp.lowerWith (WordInterface.exec party net₂) b
+        (((liftAdversary D).handle q).run s)) →
+      ((WordInterface.exec party net₁).reply q x.1).length ≤ L_D)
+    (oI : (WordInterface.exec party net₂).Channel × List Bool → StateT State PMF (List Bool))
+    {prog : ProbOracleComp (execSpec n In Out AdvQ AdvR) α}
+    {sA : (liftAdversary (n := n) (In := In) (Out := Out) A).State} {st : D.State × State}
+    (hfitA : RepliesFitOn (liftAdversary (n := n) (In := In) (Out := Out) A)
+      (WordInterface.exec party net₁) (WordInterface.exec party control) L_D L_A
+      (fun cw st =>
+        let q := (WordInterface.exec party net₁).decodeQuery cw.1 cw.2
+        (ProbOracleComp.runWith oI
+          (ProbOracleComp.lowerWith (WordInterface.exec party net₂) b
+            (((liftAdversary D).handle q).run st.1)) st.2).map
+          fun x => ((WordInterface.exec party net₁).reply q x.1.1, (x.1.2, x.2)))
+      prog sA st) :
+    RepliesFitOn (liftAdversary (n := n) (In := In) (Out := Out) (A.comp D))
+      (WordInterface.exec party net₂) (WordInterface.exec party control) b L_A oI
+      prog (sA, st.1) st.2 := by
+  induction hfitA with
+  | pure a sA' st' =>
+    exact RepliesFitOn.pure (m := liftAdversary (A.comp D)) a (sA', st'.1) st'.2
+  | coin _ ih => exact .coin ih
+  | @query q cont sA' st' fits _ ih =>
+    have hstep := congrArg (PMF.map (Prod.map (Equiv.prodAssoc _ _ _) id))
+      (runWith_lowerWith_liftComp_eq D b L_D hbd oI
+        (((liftAdversary A).handle q).run sA') st'.1 st'.2).symm
+    have hL := (congrArg (fun p => ProbOracleComp.runWith oI
+      (ProbOracleComp.lowerWith (WordInterface.exec party net₂) b p) st'.2)
+      (liftAdversary_comp_handle D A q sA' st'.1)).trans
+      ((congrArg (fun p => ProbOracleComp.runWith oI p st'.2)
+        (ProbOracleComp.simulate_map _ _ _)).trans
+        ((ProbOracleComp.runWith_map _ _ _ _).trans (hstep.trans (PMF.map_comp _ _ _))))
+    refine .query (fun x hx => ?_) (fun x hx => ?_) <;>
+      · obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp (hL ▸ hx)
+        first | exact fits y hy | exact ih y hy
+
 namespace Computational
 
 /-- A uniform caller-specific cap on encoded machine replies over an arbitrary exported
@@ -792,11 +892,42 @@ theorem ReplyCap.of_global {n : ℕ} {ι : Type} {I : ι → Type} {In Out Q R :
     ReplyCap M iI party adv C Z :=
   ReplyCapOn.of_global Z C hMR
 
+/-- Composing any adversary `A` with a globally reply-bounded simulator `D` preserves
+`ReplyCap` on `liftAdversary`: every exported reply of `liftAdversary D` fits in a polynomial-time
+computable bound `L_D e`, so instantiating `A`'s `ReplyCap` at reply bound `L_D e` bounds
+`liftAdversary (compSim D A)`. -/
+theorem ReplyCap.compSim {n : ℕ} {In Out NetQ₁ NetR₁ NetQ₂ NetR₂ AdvQ AdvR : Type}
+    {party : WordPort (Fin n × In) (Option Out)}
+    {net₁ : WordPort NetQ₁ NetR₁} {net₂ : WordPort NetQ₂ NetR₂} {control : WordPort AdvQ AdvR}
+    {D : Adversary n NetQ₁ NetR₁ NetQ₂ NetR₂} {A : Adversary n AdvQ AdvR NetQ₁ NetR₁}
+    (hDR : Machine.IsReplyBounded D (WordInterface.net net₂) (WordInterface.net net₁))
+    {C : Finset (Fin n)} {Z : Environment n In Out AdvQ AdvR}
+    (hcapA : ReplyCap (fun k set => liftAdversary (A k set))
+      (WordInterface.exec party net₁) party control C Z) :
+    ReplyCap (fun k set => liftAdversary (UC.compSim D A k set))
+      (WordInterface.exec party net₂) party control C Z := by
+  obtain ⟨bD, hbD, hleD⟩ := hDR.liftRight (iL := WordInterface.net party)
+  obtain ⟨cD, dD, hmajD⟩ := hbD.exists_le
+  obtain ⟨capA, hcapA_poly, hfitA⟩ := hcapA
+  let L_D (e : EnvParam) : ℕ :=
+    cD * ((encPPTParam n ⟨e.secParam, e.replyBound, C⟩).length + 1) ^ dD
+  have _ : ComputableInPolyTime (fun _ : EnvParam => C) encEnvParam
+      (encFinite (Finset (Fin n))) := .const C
+  have hL_D : ComputableInPolyTime L_D encEnvParam encUnary := by realize_ppt [L_D]
+  refine ⟨fun e => capA ⟨e.secParam, L_D e, e.aux⟩, by realize_ppt,
+    fun e State oI sO ⟨sA0, sD0⟩ hs0 => ?_⟩
+  supp_cases hs0 [liftAdversary, UC.compSim, Machine.liftRight, Machine.comp,
+    ProbComp.eval_bind, ProbComp.eval_pure] with ⟨_, _, sA', hsA', hEq⟩
+  exact repliesFitOn_compSim_of_replyBounded (D e.secParam C) (A e.secParam C) e.replyBound
+    (L_D e) (capA ⟨e.secParam, L_D e, e.aux⟩) (fun q s x hx =>
+      (hleD ⟨e.secParam, e.replyBound, C⟩ q s x hx).trans (hmajD ⟨e.secParam, e.replyBound, C⟩))
+    oI (hfitA ⟨e.secParam, L_D e, e.aux⟩ _ _ (sD0, sO) sA0 ((Prod.mk.inj hEq).1 ▸ hsA'))
+
 end Computational
 
-/-- Library infrastructure (no cited result): linking a uniform strict oracle-PPT program `Z`
-against any reply-bounded strict-PPT machine family over an arbitrary exported `WordInterface iE`
-yields a uniform strict oracle-PPT program over the machine's lowered imported interface. -/
+/-- Linking a uniform strict oracle-PPT program `Z` against any reply-bounded strict-PPT machine
+family over an arbitrary exported `WordInterface iE` yields a uniform strict oracle-PPT program over
+the machine's lowered imported interface. -/
 theorem Machine.isOraclePPTOn_lowerWith_link
     {n : ℕ} {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
     {iI : WordInterface I} {iE : WordInterface E}
@@ -813,9 +944,8 @@ theorem Machine.isOraclePPTOn_lowerWith_link
   obtain ⟨cap, hcap, hreach⟩ := Computational.ReplyCapOn.of_global Z C hMR
   exact Machine.isOraclePPTOn_lowerWith_link_of_reachable hZ hM C cap hcap hreach
 
-/-- Library infrastructure (no cited result): linking a strict-PPT environment against any
-reply-bounded strict-PPT machine family yields a uniform strict oracle-PPT program over the
-machine's lowered imported interface. -/
+/-- Linking a strict-PPT environment against any reply-bounded strict-PPT machine family yields a
+uniform strict oracle-PPT program over the machine's lowered imported interface. -/
 theorem Environment.IsPPT.isOraclePPTOn_lowerWith_link
     {n : ℕ} {ιI : Type} {I : ιI → Type} {In Out AdvQ AdvR : Type}
     {party : WordPort (Fin n × In) (Option Out)} {adv : WordPort AdvQ AdvR}
@@ -831,9 +961,9 @@ theorem Environment.IsPPT.isOraclePPTOn_lowerWith_link
         ProbOracleComp.lowerWith iI e.replyBound ((M e.secParam C).link (Z e.secParam e.aux))) :=
   Machine.isOraclePPTOn_lowerWith_link hZ hM hMR C
 
-/-- Library infrastructure (no cited result), toward #6043 (not Proposition 7 of [Canetti2020]):
-linking a strict-PPT environment against a certified machine family with polynomially bounded
-replies gives a strict-PPT environment for the machine's imported ports. -/
+/-- Linking a strict-PPT environment against a certified machine family with polynomially bounded
+replies gives a strict-PPT environment for the machine's imported ports (not Proposition 7 of
+[Canetti2020]). -/
 theorem Environment.IsPPT.link
     {n : ℕ} {In Out AdvQ AdvR In' Out' Q' R' : Type}
     {party : WordPort (Fin n × In) (Option Out)} {adv : WordPort AdvQ AdvR}
@@ -882,9 +1012,8 @@ private theorem run_lowerWith_net_const {Q R α : Type} (port : WordPort Q R)
   rw [ProbOracleComp.run_map, ProbOracleComp.run_map, ProbOracleComp.run_query]
   simp only [WordInterface.net, map_pure, List.take_length, port.replyDecoder.decode_enc]
 
-/-- Library infrastructure (no cited result): running a uniform strict oracle-PPT program family
-over a single lowered `WordPort` against a polynomial-time computable constant reply `reply a` is
-uniform strict PPT in `a`. -/
+/-- Running a uniform strict oracle-PPT program family over a single lowered `WordPort` against a
+polynomial-time computable constant reply `reply a` is uniform strict PPT in `a`. -/
 theorem WordPort.isPPTOn_run_constReply {Q R α β : Type} (port : WordPort Q R)
     {encIn : α ↪ List Bool} {encOut : β ↪ List Bool}
     {K : ℕ → List Bool → ProbOracleComp (netSpec Q R) β}

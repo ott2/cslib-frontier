@@ -18,27 +18,27 @@ import CslibFrontier.Probability.SmallBias.Powering
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.NatLog
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 
 /-!
 # Expander-walk linear hash and steps after CLY22
 
 Fixed-`n` steps after Chen, Li, and Yang, CCC 2022, ECCC TR22-086 (Constructions 4–5 and
-Theorems 1.1, 3.9, 4.1, and 4.5). These are not those theorems: the seed type is an arbitrary
-finite nonempty type, and the asymptotic magnification statements stay open (#14011).
+Theorems 1.1, 3.9, 4.1, and 4.5). In this module the seed type is an arbitrary finite nonempty
+type and statements are for a fixed `n`; see `ExplicitExpanderWalkHash.lean` and
+`AsymptoticHash.lean` for the explicit binary-seeded polylogarithmic-seed hash family and
+`AsymptoticMagnification.lean` for the full asymptotic magnification endpoints.
 
 1. **Expander-walk linear hash (`exists_expanderWalkHashB2_seed_le`, after CLY22 Lemma 3.5):**
-   A step after CLY22 (not that theorem). The seed type is an arbitrary finite nonempty type,
-   the family is not proved explicit, and the output length is fixed (#14011).
+   Fixed-`n` nonuniform version (lifted to an explicit binary-seeded polynomial-time family in
+   `ExplicitExpanderWalkHash.lean`).
    Combining an AGHP `1/10`-biased powering space
    (`Cslib.BitString.exists_isSmallBias_uniformOfFintype_map`) with a walk on the lazy `16`-regular
    shear-translation expander `(Cslib.RotationMap.shearTranslation (2 ^ w)).lazy` yields an
    `AlmostUniversalHashB2 n ℓ (n * ℓ + 1) ((1 - 1 / 20480) ^ ℓ)` family.
 2. **Composed hash (`exists_sharpAlmostUniversalHashB2`,
    `exists_sharpAlmostUniversalHashB2_logSq`), after CLY22 Theorem 3.9:**
-   A step after CLY22 (not that theorem). The seed type is an arbitrary finite nonempty type,
-   the family is not proved explicit, and each statement is for a fixed `n` (#14011).
+   Fixed-`n` nonuniform version (lifted to an explicit binary-seeded polylogarithmic-seed family
+   in `AsymptoticHash.lean`).
    Composing `exists_moderateHashB2` with `exists_expanderWalkHashB2_seed_le`
    via `AlmostUniversalHashB2.comp` yields, for all `n ≥ 2 ^ 128` and
    `1 ≤ ℓ ≤ clyLogSqOutputLength n` (`L = Nat.log 2 n`, `LL = Nat.log 2 L`), an
@@ -47,15 +47,14 @@ finite nonempty type, and the asymptotic magnification statements stay open (#14
    `3 * Real.exp (-ℓ / 20480)`. At `ℓ = clyLogSqOutputLength n` the size is at most
    `2 * n + n / (32 * LL) + 1`. The base collision factor is strictly less than `1` for every
    `n ≥ 2 ^ 4157` (`clyCollisionFactor_lt_one`).
-3. **Magnification steps (`exists_hard_hashedImage_of_hard_probabilisticB2_sharp`,
-   `exists_hard_hashedObstruction_of_isB2Obstruction_sharp`,
-   `gapMCSP_sharp_magnification_of_subquadratic`):**
-   A step after CLY22 (not that theorem). Fixed-`n` and fixed-`m` instantiations of the
-   contrapositive bridges in `SharpMagnification.lean`. The seed type is an arbitrary finite
-   nonempty type, the hash is not proved explicit, and the asymptotic magnification statements
-   stay open (#14011). `gapMCSP_sharp_error_lt_one_of_subquadratic` shows the one-sided error is
-   strictly below `1` for `m ≥ 2 ^ 17` and
-   `s₂ m ≤ m ^ 2 / (2 ^ 24 * (Nat.log 2 m) ^ 2)`.
+3. **Union-bound arithmetic (`sharpHash_two_pow_mul_error_lt_one`,
+   `gapMCSP_sharp_error_lt_one_of_subquadratic`):**
+   Shows the one-sided union-bound error is strictly below `1` whenever `20480 * (B + 2) ≤ ℓ`,
+   and in particular for `GapMCSP` at `m ≥ 2 ^ 17` and
+   `s₂ m ≤ m ^ 2 / (2 ^ 24 * (Nat.log 2 m) ^ 2)`. Pair `exists_sharpAlmostUniversalHashB2_logSq`
+   with the fixed-family (`∀ H`) contrapositive bridges in `SharpMagnification.lean`, or use the
+   explicit polylogarithmic-seed hash family and asymptotic magnification endpoints in
+   `AsymptoticHash.lean` and `AsymptoticMagnification.lean`.
 
 ## References
 
@@ -292,9 +291,9 @@ private theorem expanderWalk_coll_div_le {n w ℓ : ℕ} [NeZero (2 ^ w)] (hℓ 
     rw [hfilt, Finset.dens, NNRat.cast_div, NNRat.cast_natCast, NNRat.cast_natCast]]
   exact lazyShear_walk_mem_le_pow hℓ B hB
 
-/-- A step after CLY22 (not that theorem). At fixed `n` the expander walk uses
-`O(log n + ℓ)` seed bits. Explicit uniform evaluation remains open (#14011).
-The seed cardinality is at most `2 ^ (4 * (Nat.log 2 (10 * n) + 1) + 4 * ℓ)`. -/
+/-- Fixed-`n` nonuniform expander-walk hash after CLY22 Lemma 3.5 using `O(log n + ℓ)` seed bits
+(seed cardinality at most `2 ^ (4 * (Nat.log 2 (10 * n) + 1) + 4 * ℓ)`). See
+`ExplicitExpanderWalkHash.lean` for the explicit uniform polynomial-time binary-seeded family. -/
 theorem exists_expanderWalkHashB2_seed_le (n ℓ : ℕ) (hℓ : 1 ≤ ℓ) :
     ∃ H : AlmostUniversalHashB2 n ℓ (n * ℓ + 1)
         ⟨(1 - (1 : ℝ) / 20480) ^ ℓ, pow_nonneg (by norm_num) ℓ⟩,
@@ -337,10 +336,9 @@ end ExpanderWalkHash
 
 section ComposedSharpHash
 
-/-- A step after CLY22 (not that theorem).
-Compose `exists_moderateHashB2` and `exists_expanderWalkHashB2_seed_le`.
-The seed type is an arbitrary finite nonempty type, the family is not proved explicit, and
-the parameters are fixed. Polylog seed length and the asymptotic statement stay open (#14011). -/
+/-- Fixed-`n` nonuniform composition of `exists_moderateHashB2` and
+`exists_expanderWalkHashB2_seed_le`. See `AsymptoticHash.lean` for the explicit
+polylogarithmic-seed family and `AsymptoticMagnification.lean` for the asymptotic statements. -/
 theorem exists_sharpAlmostUniversalHashB2_of_params {n m b d g r ℓ : ℕ}
     (hn : 1 ≤ n) (hb : 1 ≤ b) (hbn : b ≤ n)
     (hg : 3 ≤ g) (hEdm : n ≤ d * m / 2)
@@ -566,12 +564,11 @@ private theorem sharp_error_terms_le {n ℓ : ℕ} (hn : 2 ^ 128 ≤ n)
   have ht1 := sharp_error_term1_le hn hℓ_ub
   linarith
 
-/-- A step after CLY22 (not that theorem).
-For every fixed `n ≥ 2 ^ 128` and output length `1 ≤ ℓ ≤ clyLogSqOutputLength n`, there is an
-`AlmostUniversalHashB2` family of `B₂` circuit size `2 * n + 2 * (n / L ^ 2) * ℓ + 1` and
-collision probability `3 * Real.exp (-ℓ / 20480)`, where `L = Nat.log 2 n`. The seed type is
-an arbitrary finite nonempty type and the family is not proved explicit. Polylog seed length,
-explicitness, and the asymptotic statement stay open (#14011). -/
+/-- Fixed-`n` nonuniform sharp hash after CLY22 Theorem 3.9: for every fixed `n ≥ 2 ^ 128` and
+output length `1 ≤ ℓ ≤ clyLogSqOutputLength n`, there is an `AlmostUniversalHashB2` family of `B₂`
+circuit size `2 * n + 2 * (n / L ^ 2) * ℓ + 1` and collision probability
+`3 * Real.exp (-ℓ / 20480)`, where `L = Nat.log 2 n`. See `AsymptoticHash.lean` for the explicit
+polylogarithmic-seed family. -/
 theorem exists_sharpAlmostUniversalHashB2 {n ℓ : ℕ} (hn : 2 ^ 128 ≤ n) (hℓ : 1 ≤ ℓ)
     (hℓ_ub : ℓ ≤ clyLogSqOutputLength n) :
     Nonempty (AlmostUniversalHashB2 n ℓ (2 * n + 2 * (n / (Nat.log 2 n) ^ 2) * ℓ + 1)
@@ -621,13 +618,10 @@ theorem sharp_hash_overhead_le (n : ℕ) {L LL ℓ : ℕ} (hLL : 0 < LL)
     _ ≤ n := Nat.div_mul_le_self _ _
 
 set_option exponentiation.threshold 4160 in
-/-- A step after CLY22 (not that theorem).
-For `n ≥ 2 ^ 4157` there is an `AlmostUniversalHashB2` family of `B₂` circuit size at most
-`2 * n + n / (32 * LL) + 1` and collision probability at most `3 * Real.exp (-ℓ / 20480)`,
-where `ℓ = clyLogSqOutputLength n`. On this range that probability is strictly less than `1`.
-The seed type is an arbitrary finite nonempty type, the family is not proved explicit, and
-the statement is for a fixed `n`. Polylog seed length, explicitness, and the asymptotic
-statement stay open (#14011). -/
+/-- Fixed-`n` nonuniform sharp hash at `ℓ = clyLogSqOutputLength n`: for `n ≥ 2 ^ 4157` there is
+an `AlmostUniversalHashB2` family of `B₂` circuit size at most `2 * n + n / (32 * LL) + 1` and
+collision probability at most `3 * Real.exp (-ℓ / 20480)` (strictly less than `1`). See
+`AsymptoticHash.lean` for the explicit polylogarithmic-seed family. -/
 theorem exists_sharpAlmostUniversalHashB2_logSq {n : ℕ} (hn : 2 ^ 4157 ≤ n) :
     let L : ℕ := Nat.log 2 n
     let LL : ℕ := Nat.log 2 L
@@ -654,63 +648,7 @@ theorem exists_sharpAlmostUniversalHashB2_logSq {n : ℕ} (hn : 2 ^ 4157 ≤ n) 
 
 end ComposedSharpHash
 
-section UnconditionalMagnification
-
-/-- A step after CLY22 (not that theorem).
-For `n ≥ 2 ^ 4157`, if an `S`-sparse `f : BitString n → Bool` has no `ProbabilisticB2Circuit`
-of size `2 * n + n / (32 * LL) + 1 + sizeD` with one-sided error at most
-`S * (3 * exp (-ℓ / 20480))` at `ℓ = clyLogSqOutputLength n`, then some `ℓ`-bit hashed image
-of `f` requires De Morgan circuits of size greater than `sizeD`. The seed type is an arbitrary
-finite nonempty type, the hash is not proved explicit, and the statement is for a fixed `n`.
-The asymptotic magnification theorem stays open (#14011). Callers still have to keep the error
-allowance strictly below `1`; `clyCollisionFactor_lt_one` does this for `S = 1`. -/
-theorem exists_hard_hashedImage_of_hard_probabilisticB2_sharp {n sizeD S : ℕ} (hn : 2 ^ 4157 ≤ n)
-    {f : BitString n → Bool} (hSparse : (acceptingTables f).card ≤ S)
-    (hHard :
-      let L : ℕ := Nat.log 2 n
-      let LL : ℕ := Nat.log 2 L
-      let ℓ : ℕ := clyLogSqOutputLength n
-      ∀ P : ProbabilisticB2Circuit n (2 * n + n / (32 * LL) + 1 + sizeD),
-        ¬ ComputesWithOneSidedError P f ((S : ℝ) * (3 * Real.exp (-(ℓ : ℝ) / 20480)))) :
-    let L : ℕ := Nat.log 2 n
-    let LL : ℕ := Nat.log 2 L
-    let ℓ : ℕ := clyLogSqOutputLength n
-    ∃ (H : AlmostUniversalHashB2 n ℓ (2 * n + n / (32 * LL) + 1)
-        ⟨3 * Real.exp (-(ℓ : ℝ) / 20480), by positivity⟩) (v : H.seed),
-      sizeD < complexity Boolean.interpretation (single (hashedImage f H v)) := by
-  intro L LL ℓ
-  obtain ⟨_, ⟨H⟩⟩ := exists_sharpAlmostUniversalHashB2_logSq hn
-  obtain ⟨v, hv⟩ := exists_seed_deMorgan_complexity_gt_of_hard_probabilisticB2 H hSparse hHard
-  exact ⟨H, v, hv⟩
-
-/-- A step after CLY22 (not that theorem).
-For `n ≥ 2 ^ 4157`, an `IsB2Obstruction` of this hash size whose set `S` satisfies
-`|S| * (|S| - 1) * (3 * exp (-ℓ / 20480)) < 1` at `ℓ = clyLogSqOutputLength n` forces an
-`ℓ`-bit hashed obstruction target of `B₂` and De Morgan circuit complexity greater than
-`sizeD`. The seed type is an arbitrary finite nonempty type, the hash is not proved explicit,
-and the statement is for a fixed `n`. The asymptotic magnification theorem stays open (#14011). -/
-theorem exists_hard_hashedObstruction_of_isB2Obstruction_sharp {n sizeD : ℕ} (hn : 2 ^ 4157 ≤ n)
-    {S : Finset (BitString n)} {target : BitString n → Bool}
-    (hObs :
-      let L : ℕ := Nat.log 2 n
-      let LL : ℕ := Nat.log 2 L
-      IsB2Obstruction (2 * n + n / (32 * LL) + 1 + sizeD) S target)
-    (hEps :
-      let ℓ : ℕ := clyLogSqOutputLength n
-      ((S.card * (S.card - 1) : ℕ) : ℝ) * (3 * Real.exp (-(ℓ : ℝ) / 20480)) < 1) :
-    let L : ℕ := Nat.log 2 n
-    let LL : ℕ := Nat.log 2 L
-    let ℓ : ℕ := clyLogSqOutputLength n
-    ∃ (H : AlmostUniversalHashB2 n ℓ (2 * n + n / (32 * LL) + 1)
-        ⟨3 * Real.exp (-(ℓ : ℝ) / 20480), by positivity⟩) (v : H.seed),
-      sizeD < complexity (fullInterpretation (k := 2))
-        (single (hashedObstructionTarget S target H v)) ∧
-      sizeD < complexity Boolean.interpretation
-        (single (hashedObstructionTarget S target H v)) := by
-  intro L LL ℓ
-  obtain ⟨_, ⟨H⟩⟩ := exists_sharpAlmostUniversalHashB2_logSq hn
-  obtain ⟨v, hB2, hDM⟩ := exists_seed_hashedObstruction_hard H hObs hEps
-  exact ⟨H, v, hB2, hDM⟩
+section SharpErrorBounds
 
 /-- Sufficient arithmetic condition for the CLY22 sharp-hash union bound
 `2 ^ B * (3 * Real.exp (-ℓ / 20480))` to be strictly less than `1`: whenever
@@ -806,55 +744,6 @@ theorem gapMCSP_sharp_error_lt_one_of_subquadratic {s₂ : ℕ → ℕ} {m : ℕ
     linarith
   exact (Nat.le_div_iff_mul_le (by omega : 0 < 64 * LL)).mpr hprod
 
-set_option exponentiation.threshold 4160 in
-/-- A step after CLY22 (not that theorem).
-For a fixed `m ≥ 2 ^ 17` and any sub-quadratic cutoff
-`s₂ m ≤ m ^ 2 / (2 ^ 24 * (Nat.log 2 m) ^ 2)`, the one-sided error threshold is strictly less
-than `1`, and if no `ProbabilisticB2Circuit` of size
-`2 * 2 ^ m + 2 ^ m / (32 * LL) + 1 + sizeD` computes a `GapMCSP.noSet s₂`-rejecting `F` within
-that error, then some hashed slice requires De Morgan circuits larger than `sizeD`. The seed
-type is an arbitrary finite nonempty type and the hash is not proved explicit. The asymptotic
-magnification theorem stays open (#14011). -/
-theorem gapMCSP_sharp_magnification_of_subquadratic {s₂ : ℕ → ℕ} {m sizeD : ℕ}
-    (hm : 2 ^ 17 ≤ m) (hs : s₂ m ≤ m ^ 2 / (2 ^ 24 * (Nat.log 2 m) ^ 2))
-    {F : BitString (2 ^ m) → Bool}
-    (hNo : ∀ T : BitString (2 ^ m), List.ofFn T ∈ GapMCSP.noSet s₂ → F T = false)
-    (hHard :
-      let LL : ℕ := Nat.log 2 m
-      let ℓ : ℕ := m ^ 2 / (64 * LL)
-      ∀ P : ProbabilisticB2Circuit (2 ^ m) (2 * 2 ^ m + 2 ^ m / (32 * LL) + 1 + sizeD),
-        ¬ ComputesWithOneSidedError P F
-          (((2 ^ computableFunctionsLogBound m (s₂ m) : ℕ) : ℝ) *
-            (3 * Real.exp (-(ℓ : ℝ) / 20480)))) :
-    let LL : ℕ := Nat.log 2 m
-    let ℓ : ℕ := m ^ 2 / (64 * LL)
-    ((2 ^ computableFunctionsLogBound m (s₂ m) : ℕ) : ℝ) *
-        (3 * Real.exp (-(ℓ : ℝ) / 20480)) < 1 ∧
-      ∃ (H : AlmostUniversalHashB2 (2 ^ m) ℓ (2 * 2 ^ m + 2 ^ m / (32 * LL) + 1)
-          ⟨3 * Real.exp (-(ℓ : ℝ) / 20480), by positivity⟩) (v : H.seed),
-        sizeD < complexity Boolean.interpretation (single (hashedImage F H v)) := by
-  have hm4157 : 4157 ≤ m := le_trans (by decide : 4157 ≤ 2 ^ 17) hm
-  have hn : 2 ^ 4157 ≤ 2 ^ m := Nat.pow_le_pow_right (by decide) hm4157
-  have hlog : Nat.log 2 (2 ^ m) = m := Nat.log_pow (by decide : 1 < 2) m
-  refine ⟨gapMCSP_sharp_error_lt_one_of_subquadratic hm hs, ?_⟩
-  have helper : ∀ (L : ℕ), L = Nat.log 2 (2 ^ m) →
-      (let LL : ℕ := Nat.log 2 L
-       let ℓ : ℕ := L ^ 2 / (64 * LL)
-       ∀ P : ProbabilisticB2Circuit (2 ^ m) (2 * 2 ^ m + 2 ^ m / (32 * LL) + 1 + sizeD),
-         ¬ ComputesWithOneSidedError P F
-           (((2 ^ computableFunctionsLogBound m (s₂ m) : ℕ) : ℝ) *
-             (3 * Real.exp (-(ℓ : ℝ) / 20480)))) →
-      (let LL : ℕ := Nat.log 2 L
-       let ℓ : ℕ := L ^ 2 / (64 * LL)
-       ∃ (H : AlmostUniversalHashB2 (2 ^ m) ℓ (2 * 2 ^ m + 2 ^ m / (32 * LL) + 1)
-           ⟨3 * Real.exp (-(ℓ : ℝ) / 20480), by positivity⟩) (v : H.seed),
-         sizeD < complexity Boolean.interpretation (single (hashedImage F H v))) := by
-    intro L hL hHardL
-    subst hL
-    exact exists_hard_hashedImage_of_hard_probabilisticB2_sharp hn
-      (card_accepting_le_of_rejects_noSet hNo) hHardL
-  exact helper m hlog.symm hHard
-
-end UnconditionalMagnification
+end SharpErrorBounds
 
 end Cslib.MCSP.SharpMagnification

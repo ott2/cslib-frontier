@@ -21,7 +21,7 @@ set_option linter.privateModule false
 
 namespace CslibFrontierTests.GroupCirculantAndMeasurements
 
-open Finset Matrix
+open Finset Matrix Cslib.ForMathlib.Matrix
 open scoped BigOperators Kronecker
 
 /-! ### 1. Nonsingular minors, Kronecker product rank, and Kronecker powers -/
@@ -146,7 +146,7 @@ theorem rank_circulant_diff3 :
         norm_num
       have hunit : IsUnit S := (isUnit_iff_isUnit_det S).mpr (IsUnit.mk0 _ hdet)
       have hSrank : S.rank = 2 := by simpa using rank_of_isUnit S hunit
-      have hsub := rank_submatrix_le (circulant diff3) emb emb
+      have hsub := rank_submatrix_le_of_finite_width (circulant diff3) emb emb
       rwa [hSrank] at hsub
     omega
   exact ⟨hr, (rank_circulant_complex diff3).symm.trans hr⟩
@@ -246,7 +246,7 @@ theorem rank_redundantTrinary : redundantTrinary.rank = 2 := by
       simp [S, redundantTrinary, r2, c2]
     have hunit : IsUnit S := (isUnit_iff_isUnit_det S).mpr (IsUnit.mk0 _ hdet)
     have hSrank : S.rank = 2 := by simpa using rank_of_isUnit S hunit
-    exact hSrank ▸ rank_submatrix_le redundantTrinary r2 c2
+    exact hSrank ▸ rank_submatrix_le_of_finite_width redundantTrinary r2 c2
   omega
 
 theorem redundantTrinary_value_bounds :
@@ -306,7 +306,8 @@ example (M : Matrix (Fin 2) (Fin 3) (ZMod 3)) (x₀ : Fin 3 → ZMod 3) :
 example (w : ZMod 3 × ZMod 2 → ℂ) (y : ZMod 3) :
     (3 : ℂ) * ∑ x ∈ univ.filter (fun x : ZMod 3 × ZMod 2 => x.1 = y), w x =
       ∑ ψ : AddChar (ZMod 3) ℂ, ψ (-y) * ∑ x : ZMod 3 × ZMod 2, ψ x.1 * w x := by
-  have h := AddChar.card_mul_sum_filter_eq (AddMonoidHom.fst (ZMod 3) (ZMod 2)) y w
+  have h := Cslib.ForMathlib.AddChar.card_mul_sum_filter_eq
+    (AddMonoidHom.fst (ZMod 3) (ZMod 2)) y w
   rwa [ZMod.card 3, Nat.cast_ofNat] at h
 
 example (w : (Fin 3 → ZMod 2) → ℝ) (y : Fin 2 → ZMod 2) :

@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 public import CslibFrontier.Foundations.BooleanAnalysis.LowDegree
-import Mathlib.Algebra.BigOperators.Ring.Finset
 
 /-!
 # Total degree and Fourier degree on the Boolean cube
@@ -74,14 +73,10 @@ def signSpan (H : ℕ) : Submodule F ((ι → Bool) → F) :=
 
 /-- The character of `S` has degree at most `|S|`. -/
 theorem chi_mem_lowDegree (S : Finset ι) : chi F S ∈ lowDegree F ι #S := by
-  have hchi : chi F S = ∏ i ∈ S, (1 - 2 * fun x : ι → Bool => bitVal F (x i)) :=
-    funext fun x => by
-      simp [chi, Finset.prod_apply, neg_one_pow_toNat_eq_one_sub_two_mul_bitVal]
-  rw [hchi]
-  simpa using prod_mem_lowDegree S (a := 1) fun i _ =>
-    Submodule.sub_mem _ (one_mem_lowDegree 1) (by
-      simpa [two_mul] using Submodule.add_mem _ (bitVal_mem_lowDegree (R := F) i)
-        (bitVal_mem_lowDegree (R := F) i))
+  have hchi : chi F S = ∏ i ∈ S, (1 - (2 : F) • fun x : ι → Bool => bitVal F (x i)) :=
+    funext fun x => by simp [chi, Finset.prod_apply, neg_one_pow_toNat_eq_one_sub_two_mul_bitVal]
+  simpa [hchi] using prod_mem_lowDegree S (a := 1) fun i _ =>
+    one_sub_mem_lowDegree (Submodule.smul_mem _ (2 : F) (bitVal_mem_lowDegree (R := F) i))
 
 /-- The span of the characters of at most `H` coordinates grows with `H`. -/
 theorem signSpan_mono {H K : ℕ} (hHK : H ≤ K) : signSpan F ι H ≤ signSpan F ι K :=
@@ -90,34 +85,31 @@ theorem signSpan_mono {H K : ℕ} (hHK : H ≤ K) : signSpan F ι H ≤ signSpan
 /-- Each monomial expands into characters of its subsets. -/
 theorem monomial_mem_signSpan [Invertible (2 : F)] (S : Finset ι) :
     monomial F S ∈ signSpan F ι #S := by
-  have hmon : monomial F S = ∑ T ∈ S.powerset, (⅟2 ^ #S * (-1) ^ #T : F) • chi F T :=
+  rw [show monomial F S = ∑ T ∈ S.powerset, (⅟2 ^ #S * (-1) ^ #T : F) • chi F T from
     funext fun x => by
-      have hc (T : Finset ι) : (-1 : F) ^ #T = chi F T (fun _ => true) := by simp [chi]
       simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mul_assoc, ← Finset.mul_sum,
         monomial_apply]
-      rw [Finset.sum_congr rfl fun T _ => by rw [hc, mul_comm],
+      rw [Finset.sum_congr rfl fun T _ =>
+          (show (-1 : F) ^ #T * chi F T x = chi F T x * chi F T (fun _ => true) by
+            simp [chi, mul_comm]),
         sum_powerset_chi_mul_chi (R := F) S x fun _ => true]
-      split_ifs <;> simp
-  rw [hmon]
+      split_ifs <;> simp]
   exact Submodule.sum_mem _ fun T hT => Submodule.smul_mem _ _
     (Submodule.subset_span ⟨T, Finset.card_le_card (Finset.mem_powerset.mp hT), rfl⟩)
 
 /-- When `2` is invertible in `F`, every function of degree at most `H` lies in the span of the
 characters of at most `H` coordinates. -/
 theorem lowDegree_le_signSpan [Invertible (2 : F)] (H : ℕ) :
-    lowDegree F ι H ≤ signSpan F ι H := by
-  rw [lowDegree, Submodule.span_le]
-  rintro _ ⟨S, hS, rfl⟩
-  exact signSpan_mono hS (monomial_mem_signSpan S)
+    lowDegree F ι H ≤ signSpan F ι H :=
+  Submodule.span_le.2 fun _ ⟨S, hS, h⟩ => h ▸ signSpan_mono hS (monomial_mem_signSpan S)
 
 /-- **Degree in the `±1` basis.** When `2` is invertible in `F`, the functions of degree at most
 `H` are exactly the linear combinations of the characters `chi F S = ∏ i ∈ S, (-1) ^ xᵢ` with
 `#S ≤ H`. -/
 theorem lowDegree_eq_signSpan [Invertible (2 : F)] (H : ℕ) :
     lowDegree F ι H = signSpan F ι H :=
-  le_antisymm (lowDegree_le_signSpan H) <| Submodule.span_le.2 <| by
-    rintro _ ⟨S, hS, rfl⟩
-    exact lowDegree_mono hS (chi_mem_lowDegree S)
+  le_antisymm (lowDegree_le_signSpan H) <|
+    Submodule.span_le.2 fun _ ⟨S, hS, h⟩ => h ▸ lowDegree_mono hS (chi_mem_lowDegree S)
 
 end SignSpan
 
@@ -127,41 +119,51 @@ section CommRing
 
 variable {R : Type*} [CommRing R] {ι : Type*} {f : (ι → Bool) → R} {D : ℕ}
 
-/-- The total degree of a function on the cube: the least `D` such that `f` is an `R`-linear
-combination of monomials of at most `D` coordinates, the degree of its multilinear representation.
-It is `0` when there is no such `D`, which can only happen over infinitely many coordinates.
-Use `lowDegree` directly for bounds without a witness that a finite degree exists. -/
-noncomputable def totalDegree (f : (ι → Bool) → R) : ℕ :=
-  sInf {D | f ∈ lowDegree R ι D}
-
-/-- Membership in `lowDegree R ι D` bounds `totalDegree f` above by `D`. -/
-theorem totalDegree_le_of_mem_lowDegree (h : f ∈ lowDegree R ι D) : totalDegree f ≤ D :=
-  Nat.sInf_le h
+section Finite
 
 variable [Finite ι]
 
+open Classical in
+/-- The total degree of a function on the finite Boolean cube: the least `D` such that `f` is an
+`R`-linear combination of monomials of at most `D` coordinates, i.e., the degree of its
+multilinear representation. Defined via `Nat.find` using `[Finite ι]` so existence is witnessed
+(`mem_lowDegree_self`) and no infinite-coordinate `sInf ∅ = 0` junk value can arise; use
+`lowDegree R ι D` directly on possibly infinite coordinate types. -/
+noncomputable def totalDegree (f : (ι → Bool) → R) : ℕ :=
+  letI := Fintype.ofFinite ι
+  Nat.find (⟨Fintype.card ι, mem_lowDegree_self f⟩ : ∃ D, f ∈ lowDegree R ι D)
+
+/-- Membership in `lowDegree R ι D` bounds `totalDegree f` above by `D`. -/
+theorem totalDegree_le_of_mem_lowDegree (h : f ∈ lowDegree R ι D) : totalDegree f ≤ D := by
+  classical
+  exact Nat.find_min' _ h
+
 /-- A function on finitely many coordinates is a combination of monomials of at most its total
 degree coordinates. -/
-theorem mem_lowDegree_totalDegree (f : (ι → Bool) → R) : f ∈ lowDegree R ι (totalDegree f) :=
+theorem mem_lowDegree_totalDegree (f : (ι → Bool) → R) : f ∈ lowDegree R ι (totalDegree f) := by
+  classical
   have := Fintype.ofFinite ι
-  Nat.sInf_mem (s := {D | f ∈ lowDegree R ι D}) ⟨_, mem_lowDegree_self f⟩
+  exact Nat.find_spec (⟨Fintype.card ι, mem_lowDegree_self f⟩ : ∃ D, f ∈ lowDegree R ι D)
 
 /-- **Total degree as low degree**: the total degree is at most `D` exactly when `f` is a
 combination of monomials of at most `D` coordinates. -/
 theorem totalDegree_le_iff_mem_lowDegree : totalDegree f ≤ D ↔ f ∈ lowDegree R ι D :=
   ⟨fun h => lowDegree_mono h (mem_lowDegree_totalDegree f), totalDegree_le_of_mem_lowDegree⟩
 
-omit [Finite ι] in
+/-- Negating every input bit preserves the total degree. -/
+theorem totalDegree_comp_not (f : (ι → Bool) → R) :
+    totalDegree (fun x => f fun i => !x i) = totalDegree f :=
+  le_antisymm
+    (totalDegree_le_of_mem_lowDegree (comp_not_mem_lowDegree (mem_lowDegree_totalDegree f)))
+    (totalDegree_le_of_mem_lowDegree <| by
+      simpa only [Bool.not_not] using
+        comp_not_mem_lowDegree (mem_lowDegree_totalDegree fun x => f fun i => !x i))
+
+end Finite
+
 /-- The total degree is at most the number of coordinates. -/
 theorem totalDegree_le_card [Fintype ι] (f : (ι → Bool) → R) : totalDegree f ≤ Fintype.card ι :=
   totalDegree_le_of_mem_lowDegree (mem_lowDegree_self f)
-
-omit [Finite ι] in
-/-- Negating every input bit preserves the total degree. -/
-theorem totalDegree_comp_not (f : (ι → Bool) → R) :
-    totalDegree (fun x => f fun i => !x i) = totalDegree f := by
-  refine congrArg sInf (Set.ext fun D => ⟨fun h => ?_, comp_not_mem_lowDegree⟩)
-  simpa only [Set.mem_ofPred_eq, Bool.not_not] using comp_not_mem_lowDegree h
 
 end CommRing
 
@@ -172,11 +174,9 @@ variable {ι : Type*} [Fintype ι] [DecidableEq ι] {f : (ι → Bool) → ℝ} 
 /-- Characters of at most `D` coordinates have no Fourier weight on sets of more than `D`
 coordinates, and neither do their combinations. -/
 private theorem signSpan_le_ker_fourierCoeffₗ {S : Finset ι} (hS : D < #S) :
-    signSpan ℝ ι D ≤ LinearMap.ker (fourierCoeffₗ S) := by
-  refine Submodule.span_le.2 ?_
-  rintro _ ⟨T, hT, rfl⟩
-  change fourierCoeff (chi ℝ T) S = 0
-  simp [fourierCoeff_chi, show T ≠ S from fun h => (h ▸ hT).not_gt hS]
+    signSpan ℝ ι D ≤ LinearMap.ker (fourierCoeffₗ S) :=
+  Submodule.span_le.2 fun _ ⟨T, hT, h⟩ => h ▸ by
+    simpa [fourierCoeff_chi] using show T ≠ S from fun he => (he ▸ hT).not_gt hS
 
 /-- A function of total degree at most `D` has no Fourier weight on sets of more than `D`
 coordinates. -/
@@ -213,8 +213,8 @@ theorem totalDegree_le_iff_fourierCoeff_eq_zero :
 Fourier coefficient on a set of exactly its total degree coordinates. -/
 theorem exists_card_eq_totalDegree_fourierCoeff_ne_zero (h : totalDegree f ≠ 0) :
     ∃ S : Finset ι, #S = totalDegree f ∧ fourierCoeff f S ≠ 0 := by
-  have hlt : ¬ totalDegree f ≤ totalDegree f - 1 := by omega
-  rw [totalDegree_le_iff_fourierCoeff_eq_zero] at hlt
+  have hlt : ¬ ∀ S : Finset ι, totalDegree f - 1 < #S → fourierCoeff f S = 0 :=
+    mt totalDegree_le_iff_fourierCoeff_eq_zero.2 (by omega)
   push Not at hlt
   obtain ⟨S, hS, hne⟩ := hlt
   exact ⟨S, le_antisymm (card_le_totalDegree_of_fourierCoeff_ne_zero hne) (by omega), hne⟩
@@ -223,19 +223,23 @@ omit [Fintype ι] [DecidableEq ι] in
 /-- Reading the values of a Boolean function as `0` and `1` or as the signs `±1` gives the same
 low-degree membership: `signVal b = 1 - 2 bitVal ℝ b`. -/
 theorem signVal_comp_mem_lowDegree_iff {g : (ι → Bool) → Bool} :
-    (fun x => signVal (g x)) ∈ lowDegree ℝ ι D ↔ (fun x => bitVal ℝ (g x)) ∈ lowDegree ℝ ι D := by
-  have hsign : (fun x => signVal (g x)) = 1 - (2 : ℝ) • fun x => bitVal ℝ (g x) :=
-    funext fun x => by simp [signVal_eq_one_sub_two_mul_bitVal]
-  have hbit : (fun x => bitVal ℝ (g x)) = (2⁻¹ : ℝ) • (1 - fun x => signVal (g x)) :=
-    funext fun x => by simp [signVal_eq_one_sub_two_mul_bitVal]
-  exact ⟨fun h => hbit ▸ Submodule.smul_mem _ _ (one_sub_mem_lowDegree h),
-    fun h => hsign ▸ one_sub_mem_lowDegree (Submodule.smul_mem _ _ h)⟩
+    (fun x => signVal (g x)) ∈ lowDegree ℝ ι D ↔ (fun x => bitVal ℝ (g x)) ∈ lowDegree ℝ ι D :=
+  ⟨fun h => (funext fun x => by simp [signVal_eq_one_sub_two_mul_bitVal] :
+      (fun x => bitVal ℝ (g x)) = (2⁻¹ : ℝ) • (1 - fun x => signVal (g x))) ▸
+      Submodule.smul_mem _ _ (one_sub_mem_lowDegree h),
+    fun h => (funext fun x => by simp [signVal_eq_one_sub_two_mul_bitVal] :
+      (fun x => signVal (g x)) = 1 - (2 : ℝ) • fun x => bitVal ℝ (g x)) ▸
+      one_sub_mem_lowDegree (Submodule.smul_mem _ _ h)⟩
 
 omit [Fintype ι] [DecidableEq ι] in
 /-- Reading the values of a Boolean function as `0` and `1` or as the signs `±1` gives the same
 total degree: `signVal b = 1 - 2 bitVal ℝ b`. -/
-theorem totalDegree_signVal_comp (g : (ι → Bool) → Bool) :
+theorem totalDegree_signVal_comp [Finite ι] (g : (ι → Bool) → Bool) :
     totalDegree (fun x => signVal (g x)) = totalDegree (fun x => bitVal ℝ (g x)) :=
-  congrArg sInf (Set.ext fun _ => signVal_comp_mem_lowDegree_iff)
+  le_antisymm
+    (totalDegree_le_of_mem_lowDegree
+      (signVal_comp_mem_lowDegree_iff.2 (mem_lowDegree_totalDegree _)))
+    (totalDegree_le_of_mem_lowDegree
+      (signVal_comp_mem_lowDegree_iff.1 (mem_lowDegree_totalDegree _)))
 
 end Cslib.BitString

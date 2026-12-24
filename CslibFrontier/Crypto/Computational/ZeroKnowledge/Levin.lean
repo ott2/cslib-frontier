@@ -10,11 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.ZeroKnowledge
 public import CslibFrontier.Computability.Complexity.CookLevin.Levin
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Families
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimePrimitives
-import CslibFrontier.Computability.Probabilistic.PPT.Composition
 
 /-!
 # Zero knowledge for NP relations through Levin reductions
@@ -122,15 +117,11 @@ noncomputable def withRelationWitness (zk : ZKProof enc R.language soundness)
   prover n a w := zk.prover n a (r.forwardWitness (a, w))
   isWitness a w := decide (R.IsWitness a w)
   polyTime_isWitness := R.computableInPolyTime_decide_isWitness
+  polyBalanced_isWitness :=
+    polyBalanced_of_length_eq (p := R.certLength) fun _ hx => (of_decide_eq_true hx).1
   mem_iff_exists_witness a := by simp [NPRelation.mem_language]
   isOraclePPT_verifier := zk.isOraclePPT_verifier
-  interact n a w := zk.interact n a (r.forwardWitness (a, w))
-  eval_interact n a w := zk.eval_interact n a _
-  isPPT_interact _ hV :=
-    (zk.isPPT_interact _ hV).preprocess
-      (prepare := fun x : ℕ × α × List Bool × List Bool =>
-        (x.1, x.2.1, r.forwardWitness (x.2.1, x.2.2.1), x.2.2.2))
-      (by have := r.computableInPolyTime_forwardWitness; fun_prop)
+  efficient_prover := zk.efficient_prover.compWitness r.computableInPolyTime_forwardWitness
   complete n a w h := zk.complete n a _ (hw a w (of_decide_eq_true h))
   sound := zk.sound
   zero_knowledge Vstar hV :=
@@ -181,7 +172,11 @@ noncomputable def PseudorandomGenerator.levinSingleZKProof
     ZKProof enc R.language (fun _ => 1 / 3) :=
   (hG.singleZKProofOfReduction hstretch r.computableInPolyTime_toFun
       r.mem_language_iff_mem_threeSAT).withRelationWitness r
-    fun a w h => (r.isWitness_forwardWitness a w h).2
+    fun a w h => by
+      have h' := r.isWitness_forwardWitness a w h
+      simpa only [PseudorandomGenerator.singleZKProofOfReduction, Bool.and_eq_true,
+        decide_eq_true_eq, ThreeSAT.npRelation, NPRelation.isWitness_iff,
+        Polynomial.eval_X] using h'
 
 /-- The bundled witness check of the Levin-reduction proof system is the relation itself. -/
 @[simp]

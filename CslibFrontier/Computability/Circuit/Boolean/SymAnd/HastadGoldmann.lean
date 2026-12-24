@@ -14,51 +14,70 @@ public import CslibFrontier.Computability.Communication.NOF.Discrepancy
 public import CslibFrontier.Computability.Communication.NOF.GeneralizedInnerProduct
 import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Foundations.Data.BitString.Discriminator
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
+import CslibFrontier.Foundations.Data.BitString.Parity
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
-# Håstad–Goldmann NOF-to-circuit bridges and `NOF.gip` lower bounds
+# NOF-to-circuit bridges and `NOF.gip` lower bounds after Håstad–Goldmann
 
-Generic `k`-party product-type Håstad–Goldmann [HastadGoldmann1991] bridges from number-on-forehead
-(NOF) communication complexity and discrepancy to bounded-bottom-fan-in depth-two and depth-three
-symmetric and majority circuits, together with their Babai–Nisan–Szegedy [BabaiNisanSzegedy1992]
-instantiations on the `k`-party generalized inner product `NOF.gip`:
+Håstad and Goldmann [HastadGoldmann1991, §3, Theorem 2] prove an exponential size lower bound for
+exact computation of the `k`-party generalized inner product by unweighted depth-three threshold
+circuits with bounded bottom input fan-in, using the deterministic communication, cylinder-counting,
+and correlation ideas of [HastadGoldmann1991, §3, Lemmas 3–4] together with the
+Babai–Nisan–Szegedy [BabaiNisanSzegedy1992] number-on-forehead (NOF) discrepancy bound.
 
-1. **Product-type circuit models (`SymAnyGateOn`, `MajOfAnyGateOn`, `MajOfSymAnyGateOn`):**
+This module develops library derivations adapting those ideas to whole-block-omission product-type
+circuits (`ANY_{k-1}`), symmetric top and middle gates (`SYM ∘ ANY_{k-1}`, `SymAnd`, and
+`MAJ ∘ SYM ∘ ANY_{k-1}`), signed integer top weights, and high-agreement approximation, alongside
+the Minsky–Papert [MinskyPapert1969, §3.1] parity obstruction ruling out exact `MAJ ∘ ANY_{k-1}`
+computation of `NOF.gip` for `1 ≤ k ≤ m`:
+
+1. **Whole-block-omission product-type circuit models (`SymAnyGateOn`, `MajOfAnyGateOn`,
+   `MajOfSymAnyGateOn`):**
    Parameterized by an arbitrary `k`-party forehead type family `X : Fin k → Type u` (specializing
-   to `SymAnyGate k m`, `MajOfAnyGate k m`, and `MajOfSymAnyGate k m` when `X _ = BitString m`).
-   Every `MajOfAnyGateOn X` embeds into a `SymAnyGateOn X` of `gateCount =
-   topWeightL1` (`MajOfAnyGateOn.toSymAnyGateOn`, defined noncomputably via `Fintype.equivFin`),
-   so `MajOfSymAnyGateOn` subsumes
-   `MAJ ∘ MAJ ∘ ANY_{k-1}`. Every canonical `SymAnd (Fin k × β)` of fan-in `< k` over any
-   per-player bit encoding `enc : ∀ i, X i → (β → Bool)` embeds into `SymAnyGateOn X` of the same
-   size (`exists_symAnyGateOn_of_symAnd`).
+   to `SymAnyGate k m`, `MajOfAnyGate k m`, and `MajOfSymAnyGate k m` when `X _ = BitString m`),
+   each bottom gate omits one player's entire forehead block (`NOF.view (owner r) x`). Every
+   `MajOfAnyGateOn X` embeds into a `SymAnyGateOn X` of `gateCount = topWeightL1`
+   (`MajOfAnyGateOn.toSymAnyGateOn`, defined noncomputably via `Fintype.equivFin`), so
+   `MajOfSymAnyGateOn` subsumes `MAJ ∘ MAJ ∘ ANY_{k-1}`. Every canonical `SymAnd (Fin k × β)` of
+   fan-in `< k` over any per-player bit encoding `enc : ∀ i, X i → (β → Bool)` embeds into
+   `SymAnyGateOn X` of the same size (`exists_symAnyGateOn_of_symAnd`).
 
 2. **Deterministic NOF protocol simulation (`ecomplexityFun_symAnyGateOn_le`):**
-   Every `s`-gate `SymAnyGateOn X` compiles to a deterministic `k`-party NOF protocol of
-   depth at most `(k - 1) * Nat.clog 2 (s + 1) + 1`. For `NOF.gip` (`k ≥ 1`), this yields
-   `2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (s + 1) + 1)` (`two_mul_le_four_pow_mul_symAny_gip`,
-   `two_mul_le_four_pow_mul_symAnd_gip`).
+   Adapting the per-player gate-count communication idea of [HastadGoldmann1991, §3] to whole-block
+   omission, every `s`-gate `SymAnyGateOn X` compiles to a deterministic `k`-party NOF protocol of
+   depth at most `(k - 1) * Nat.clog 2 (s + 1) + 1`. Combining this protocol with
+   [BabaiNisanSzegedy1992] yields the library derivations `two_mul_le_four_pow_mul_symAny_gip` and
+   `two_mul_le_four_pow_mul_symAnd_gip` (`2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (s + 1) + 1)` on
+   `NOF.gip` for `k ≥ 1`; genuinely exponential and non-vacuous for all `k ≥ 2`, while at `k = 1`
+   every `NOF.view` omits the sole player so `SymAnyGate 1 m` computes only constant functions).
 
-3. **Cylinder-intersection correlation bounds and signed-top NOF discrepancy bridge:**
-   For any distribution `ν : PMF (∀ i, X i)` and Boolean function `f : (∀ i, X i) → Bool`, every
+3. **Cylinder-intersection correlation bounds and signed-top high-agreement discrepancy bridges:**
+   Adapting the correlation and cylinder-counting ideas of [HastadGoldmann1991, §3, Lemmas 3–4] and
+   the signed integer-weight discriminator lemma
+   (`sub_le_sum_sum_natAbs_mul_of_intThreshold_disagree` after [Hajnal et al.][HMPST1993]), every
    player-free gate has indicator correlation at most `NOF.discrepancy ν f`
    (`abs_sum_pmf_signVal_mul_viewGate_le`), and every `s`-gate `SymAnyGateOn X` partitions its
    accepting set into `(s + 1) ^ (k - 1)` disjoint cylinder intersections, bounding its correlation
-   by `(s + 1) ^ (k - 1) * NOF.discrepancy ν f` (`abs_sum_pmf_signVal_mul_symAnyOn_le`). Pairing
-   these bounds with the signed-top high-agreement discriminator lemma yields the generic
-   discrepancy lower-bound bridge `1 ≤ (16 * W * M_fac + 8) * disc_unif(f)`
-   (`one_le_mul_discrepancy_of_nof_corr_bound`), specializing directly to `MAJ ∘ ANY_{k-1}`
-   (`one_le_mul_discrepancy_majOfAnyOn_approx`) and `MAJ ∘ SYM ∘ ANY_{k-1}`
-   (`one_le_mul_discrepancy_majOfSymAnyOn_approx`) on any finite product domain.
+   by `(s + 1) ^ (k - 1) * NOF.discrepancy ν f` (`abs_sum_pmf_signVal_mul_symAnyOn_le`). These yield
+   the library's signed-weight, high-agreement discrepancy bridges
+   `1 ≤ (16 * W * M_fac + 8) * disc_unif(f)` (`one_le_mul_discrepancy_of_nof_corr_bound`,
+   `one_le_mul_discrepancy_majOfAnyOn_approx`, and `one_le_mul_discrepancy_majOfSymAnyOn_approx`)
+   on any finite product domain.
 
-4. **`NOF.gip` exponential lower bounds (`MAJ ∘ ANY_{k-1}`, `MAJ ∘ SYM ∘ ANY_{k-1}`):**
-   Combining `one_le_mul_discrepancy_of_nof_corr_bound` with `NOF.discrepancy_gip_pow_le` yields
-   `two_mul_le_four_pow_mul_majOfAny_gip_approx` and
-   `two_mul_le_four_pow_mul_majOfSymAny_gip_approx`.
+4. **Minsky–Papert parity obstruction for `MAJ ∘ ANY_{k-1}` and derived `NOF.gip` lower bounds for
+   `SYM ∘ ANY_{k-1}`, `SymAnd`, and `MAJ ∘ SYM ∘ ANY_{k-1}`:**
+   When `1 ≤ k ≤ m`, restricting `NOF.gip` to a diagonal `k`-cube recovers `Cslib.parity k` while
+   every player-free bottom gate omits at least one bit of the cube; applying the Minsky–Papert
+   §3.1 parity obstruction [MinskyPapert1969] shows that **no** `MajOfAnyGate k m` (of any gate
+   count or integer weights) computes `NOF.gip` (`not_exists_majOfAnyGate_eval_eq_gip`, forcing a
+   `2 ^ (-k ^ 2)` error floor on `NOF.gip` for `m ≥ k`). Pairing
+   `one_le_mul_discrepancy_of_nof_corr_bound` with `NOF.discrepancy_gip_pow_le` yields a
+   contrapositive small-weight high-agreement inapproximability bound for signed-weight
+   `MAJ ∘ ANY_{k-1}` (`two_mul_le_four_pow_mul_majOfAny_gip_approx`) and library-derived
+   exponential size/weight lower bounds for signed-weight, symmetric-middle `MAJ ∘ SYM ∘ ANY_{k-1}`
+   across all `k ≥ 2` (`two_mul_le_four_pow_mul_majOfSymAny_gip_approx`,
+   `two_mul_le_four_pow_mul_majOfSymAny_gip`; constant-only at `k = 1`).
 
 ## Main definitions
 
@@ -78,28 +97,38 @@ instantiations on the `k`-party generalized inner product `NOF.gip`:
   `Cslib.Circuits.Boolean.exists_symAnyGateOn_of_symAnd`: pigeonhole compilation of fan-in `< k`
   gates and canonical `SymAnd` over bit-encoded `k`-party inputs into `SymAnyGateOn`.
 * `Cslib.Circuits.Boolean.ecomplexityFun_symAnyGateOn_le`: `(k - 1) * ⌈log₂(s + 1)⌉ + 1`
-  deterministic NOF protocol upper bound for `SymAnyGateOn`.
+  deterministic NOF protocol upper bound for whole-block-omission `SymAnyGateOn`, adapting
+  [HastadGoldmann1991, §3].
 * `Cslib.Circuits.Boolean.abs_sum_pmf_signVal_mul_viewGate_le`,
   `Cslib.Circuits.Boolean.abs_sum_pmf_signVal_mul_symAnyOn_le`: distribution-general
-  cylinder-intersection correlation bounds.
+  cylinder-intersection correlation bounds adapting [HastadGoldmann1991, §3, Lemmas 3–4].
 * `Cslib.Circuits.Boolean.one_le_mul_discrepancy_of_nof_corr_bound`,
   `Cslib.Circuits.Boolean.one_le_mul_discrepancy_majOfAnyOn_approx`,
-  `Cslib.Circuits.Boolean.one_le_mul_discrepancy_majOfSymAnyOn_approx`: generic signed-top NOF
-  discrepancy lower-bound bridges for arbitrary finite product domains.
+  `Cslib.Circuits.Boolean.one_le_mul_discrepancy_majOfSymAnyOn_approx`: library-derived
+  signed-weight, high-agreement NOF discrepancy lower-bound bridges for finite product domains.
 * `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_symAny_gip`,
   `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_symAnd_gip`,
-  `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfAny_gip_approx`,
-  `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfAny_gip`,
   `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfSymAny_gip_approx`,
-  `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfSymAny_gip`: Håstad–Goldmann exponential
-  lower bounds on `NOF.gip`.
+  `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfSymAny_gip`: library-derived exponential
+  lower bounds on `NOF.gip` for symmetric-top and signed-weight symmetric-middle models adapting
+  [HastadGoldmann1991, §3] and [BabaiNisanSzegedy1992] (non-vacuous for all `k ≥ 2`; constant-only
+  at `k = 1`).
+* `Cslib.Circuits.Boolean.not_exists_majOfAnyGate_eval_eq_gip`,
+  `Cslib.Circuits.Boolean.two_mul_le_four_pow_mul_majOfAny_gip_approx`: exact impossibility for
+  `MAJ ∘ ANY_{k-1}` on `NOF.gip` (`1 ≤ k ≤ m`, via the Minsky–Papert §3.1 parity obstruction on a
+  diagonal restriction [MinskyPapert1969]) and contrapositive small-weight high-agreement
+  inapproximability bound.
 
 ## References
 
 * [L. Babai, N. Nisan and M. Szegedy, *Multiparty protocols, pseudorandom generators for logspace,
   and time-space trade-offs*][BabaiNisanSzegedy1992]
+* [A. Hajnal, W. Maass, P. Pudlák, M. Szegedy and G. Turán, *Threshold circuits of bounded
+  depth*][HMPST1993]
 * [J. Håstad and M. Goldmann, *On the Power of Small-Depth Threshold Circuits*][HastadGoldmann1991]
 * [S. Jukna, *Boolean Function Complexity: Advances and Frontiers*, Chapter 5][Jukna2012]
+* [M. Minsky and S. Papert, *Perceptrons: An Introduction to Computational
+  Geometry*][MinskyPapert1969]
 -/
 
 public section
@@ -203,20 +232,17 @@ theorem MajOfAnyGateOn.eval_toSymAnyGateOn {k : ℕ} {X : Fin k → Type u}
     else C.gate r (NOF.view (C.owner r) x)
   have hcount : C.toSymAnyGateOn.count x = ∑ r : Fin C.gateCount,
       (C.topWeight r).natAbs * (g' r).toNat := by
-    change #(univ.filter fun idx : Fin C.topWeightL1 => g' (e.symm idx).1 = true) = _
-    rw [Finset.card_filter,
-      sum_congr rfl fun idx _ => (by cases g' (e.symm idx).1 <;> rfl :
-        (if g' (e.symm idx).1 = true then 1 else 0) = (g' (e.symm idx).1).toNat)]
+    rw [show C.toSymAnyGateOn.count x = ∑ idx : Fin C.topWeightL1, (g' (e.symm idx).1).toNat by
+      change #(univ.filter fun idx : Fin C.topWeightL1 => g' (e.symm idx).1 = true) = _
+      rw [Finset.card_filter]
+      exact sum_congr rfl fun idx _ => by cases g' (e.symm idx).1 <;> rfl]
     simpa only [smul_eq_mul] using
       Cslib.sum_replicated (fun r => (C.topWeight r).natAbs) e (fun r => (g' r).toNat)
-  have hsumZ := Cslib.sum_int_mul_toNat_add_negWeightShift C.topWeight
-    (fun r => C.gate r (NOF.view (C.owner r) x))
-  change decide (C.topThreshold + _ ≤ (C.toSymAnyGateOn.count x : ℤ)) =
-    intLtfEval C.topWeight C.topThreshold fun r => C.gate r (NOF.view (C.owner r) x)
-  rw [hcount, intLtfEval, Bool.eq_iff_iff, decide_eq_true_iff, decide_eq_true_iff]
-  dsimp only [g']
-  rw [← hsumZ]
-  omega
+  rw [SymAnyGateOn.eval, hcount]
+  simp only [toSymAnyGateOn, MajOfAnyGateOn.eval, intLtfEval, g',
+    ← Cslib.sum_int_mul_toNat_add_negWeightShift C.topWeight
+      (fun r => C.gate r (NOF.view (C.owner r) x))]
+  exact decide_eq_decide.mpr (by omega)
 
 /-- A depth-three `MAJ ∘ SYM ∘ ANY_{k-1}` circuit on `∀ i : Fin k, X i`: a signed integer-weight
 top threshold gate over `SymAnyGateOn X` middle gates. -/
@@ -261,15 +287,13 @@ theorem exists_view_gate_of_card_lt_on {k : ℕ} {X : Fin k → Type u} {β : Ty
     (hdep : ∀ z₁ z₂ : Fin k × β → Bool, (∀ p ∈ S, z₁ p = z₂ p) → f z₁ = f z₂) :
     ∃ (i : Fin k) (g : NOF.View X i → Bool),
       ∀ x : ∀ j : Fin k, X j, f (fun p => enc p.1 (x p.1) p.2) = g (NOF.view i x) := by
-  have himg_lt : #(S.image Prod.fst) < #(univ : Finset (Fin k)) := by
-    rw [card_univ, Fintype.card_fin]
-    exact card_image_le.trans_lt hS
-  obtain ⟨i, -, hi⟩ := exists_mem_notMem_of_card_lt_card himg_lt
+  obtain ⟨i, -, hi⟩ := exists_mem_notMem_of_card_lt_card
+    (show #(S.image Prod.fst) < #(univ : Finset (Fin k)) by
+      simpa only [card_univ, Fintype.card_fin] using card_image_le.trans_lt hS)
   refine ⟨i, fun v => f fun p => if h : p.1 = i then false else enc p.1 (v ⟨p.1, h⟩) p.2,
-    fun x => ?_⟩
-  refine hdep _ _ fun p hp => ?_
-  have hne : p.1 ≠ i := fun heq => hi (mem_image.mpr ⟨p, hp, heq⟩)
-  simp only [hne, dite_false, NOF.view_apply]
+    fun x => hdep _ _ fun p hp => by
+      simp only [show p.1 ≠ i from fun heq => hi (mem_image.mpr ⟨p, hp, heq⟩), dite_false,
+        NOF.view_apply]⟩
 
 /-- Every canonical `SymAnd (Fin k × β)` circuit of fan-in `< k` over bit-encoded `k`-party inputs
 `enc : ∀ i, X i → (β → Bool)` is equivalent to a `SymAnyGateOn X` with the same number of bottom
@@ -281,56 +305,20 @@ theorem exists_symAnyGateOn_of_symAnd {k : ℕ} {X : Fin k → Type u} {β : Typ
         ∀ x : ∀ j : Fin k, X j, G.eval x = C.eval (fun p => enc p.1 (x p.1) p.2) := by
   classical
   let L : List (Finset (Fin k × β)) := C.gates.toList
-  have hlen : L.length = C.size := Multiset.length_toList C.gates
-  have hcard (r : Fin L.length) : #(L[r.val]) < k := by
-    have hmem : L[r.val] ∈ C.gates := Multiset.mem_toList.mp (List.getElem_mem r.isLt)
-    exact (C.card_le_fanIn hmem).trans_lt hfan
-  have hgate (r : Fin L.length) :
-      ∃ (i : Fin k) (g : NOF.View X i → Bool),
-        ∀ x : ∀ j : Fin k, X j,
-          decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true) = g (NOF.view i x) := by
-    refine exists_view_gate_of_card_lt_on enc (L[r.val]) (hcard r)
-      (fun z => decide (∀ p ∈ L[r.val], z p = true)) fun z₁ z₂ hz => ?_
-    rw [Bool.eq_iff_iff, decide_eq_true_iff, decide_eq_true_iff]
-    exact forall₂_congr fun p hp => by rw [hz p hp]
-  choose own gf hgf using hgate
-  refine ⟨{
-    gateCount := L.length
-    owner := own
-    gate := gf
-    out := C.out
-  }, hlen, fun x => ?_⟩
+  choose own gf hgf using fun r : Fin L.length =>
+    exists_view_gate_of_card_lt_on enc L[r.val]
+      ((C.card_le_fanIn (Multiset.mem_toList.mp (List.getElem_mem r.isLt))).trans_lt hfan)
+      (fun z => decide (∀ p ∈ L[r.val], z p = true))
+      fun _ _ hz => decide_eq_decide.mpr (forall₂_congr fun p hp => by rw [hz p hp])
+  refine ⟨⟨L.length, own, gf, C.out⟩, Multiset.length_toList C.gates, fun x => ?_⟩
   simp only [SymAnyGateOn.eval, SymAnyGateOn.count, SymAnd.eval, SymAnd.count]
   congr 1
-  have hfin : #(univ.filter fun r : Fin L.length => gf r (NOF.view (own r) x) = true) =
-      #(univ.filter fun r : Fin L.length =>
-        decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true) = true) := by
-    congr 1; ext r; simp only [mem_filter, mem_univ, true_and, hgf r x]
-  rw [hfin]
-  have hlist : (List.finRange L.length).countP
-      (fun r : Fin L.length => decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true)) =
-      L.countP (fun S => decide (∀ p ∈ S, enc p.1 (x p.1) p.2 = true)) := by
-    have hmap : L = (List.finRange L.length).map (fun r : Fin L.length => L[r.val]) := by
-      refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
-      simp
-    conv_rhs => rw [hmap, List.countP_map]
-    rfl
-  have hcard_eq :
-      #(univ.filter fun r : Fin L.length =>
-          decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true) = true) =
-        L.countP (fun S => decide (∀ p ∈ S, enc p.1 (x p.1) p.2 = true)) := by
-    rw [← hlist, List.countP_eq_length_filter]
-    have hnodup : (List.finRange L.length).Nodup := List.nodup_finRange _
-    have hto : ((List.finRange L.length).filter
-        (fun r : Fin L.length => decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true))).toFinset =
-        univ.filter fun r : Fin L.length =>
-          decide (∀ p ∈ L[r.val], enc p.1 (x p.1) p.2 = true) = true := by
-      ext r
-      simp only [List.mem_toFinset, List.mem_filter, List.mem_finRange, true_and, mem_filter,
-        mem_univ]
-    rw [← hto, List.toFinset_card_of_nodup (hnodup.filter _)]
-  rw [hcard_eq]
-  conv_rhs => rw [← Multiset.coe_toList C.gates, Multiset.coe_countP]
+  simp_rw [← hgf _ x]
+  conv_rhs =>
+    rw [← Multiset.coe_toList C.gates, Multiset.coe_countP, ← List.ofFn_getElem
+      (xs := C.gates.toList), List.ofFn_eq_map, List.countP_map, List.countP_eq_length_filter,
+      ← List.toFinset_card_of_nodup ((List.nodup_finRange _).filter _)]
+  exact congrArg Finset.card (Finset.ext fun r => by simp [L])
 
 /-! ### 3. Deterministic NOF protocol for `SYM ∘ ANY_{k-1}` on arbitrary product domains -/
 
@@ -349,43 +337,17 @@ private theorem playerGateCount_view {k : ℕ} {X : Fin k → Type u} (C : SymAn
     playerGateCount C pl (NOF.view pl x) =
       #(univ.filter fun r : Fin C.gateCount =>
         C.owner r = pl ∧ C.gate r (NOF.view (C.owner r) x) = true) := by
-  unfold playerGateCount
-  congr 1
-  ext r
-  simp only [mem_filter, mem_univ, true_and]
-  by_cases h : C.owner r = pl
-  · subst h
-    simp only [dite_true, true_and]
-  · simp only [h, dite_false, false_and]
+  refine congrArg Finset.card (Finset.filter_congr fun r _ => ?_)
+  rcases eq_or_ne (C.owner r) pl with rfl | h
+  · simp
+  · simp [h]
 
 private theorem sum_playerGateCount_eq_count {k : ℕ} {X : Fin k → Type u} (C : SymAnyGateOn X)
     (x : ∀ i : Fin k, X i) :
     (∑ pl : Fin k, playerGateCount C pl (NOF.view pl x)) = C.count x := by
-  simp_rw [playerGateCount_view]
-  rw [SymAnyGateOn.count, ← card_biUnion]
-  · congr 1
-    ext r
-    simp only [mem_biUnion, mem_univ, true_and, mem_filter]
-    exact ⟨fun ⟨_, _, hg⟩ => hg, fun hg => ⟨C.owner r, rfl, hg⟩⟩
-  · intro a _ b _ hab
-    change Disjoint _ _
-    rw [Finset.disjoint_left]
-    intro r ha hb
-    exact hab ((mem_filter.mp ha).2.1.symm.trans (mem_filter.mp hb).2.1)
-
-private theorem sum_playerGateCount_lt_add_last {k : ℕ} {X : Fin k → Type u} (hk : 1 ≤ k)
-    (C : SymAnyGateOn X) (x : ∀ i : Fin k, X i) :
-    (∑ pl : Fin k with pl.val < k - 1, playerGateCount C pl (NOF.view pl x)) +
-        playerGateCount C ⟨k - 1, by omega⟩ (NOF.view ⟨k - 1, by omega⟩ x) =
-      C.count x := by
-  rw [← sum_playerGateCount_eq_count C x]
-  have hset : (univ : Finset (Fin k)) =
-      insert (⟨k - 1, by omega⟩ : Fin k) (univ.filter fun pl : Fin k => pl.val < k - 1) := by
-    ext pl
-    simp only [mem_univ, mem_insert, mem_filter, true_and, Fin.ext_iff, true_iff]
-    omega
-  conv_rhs => rw [hset, sum_insert (by simp)]
-  ring
+  rw [SymAnyGateOn.count,
+    Finset.card_eq_sum_card_fiberwise (f := C.owner) (t := univ) fun _ _ => mem_univ _]
+  exact sum_congr rfl fun pl _ => by simp only [playerGateCount_view, filter_filter, and_comm]
 
 /-- Players `t - 1, …, 0` write their owned gate counts in `b` bits each, then player `k - 1` adds
 its own count and writes `C.out` of the total. -/
@@ -407,13 +369,9 @@ private theorem depth_symAnyProtocolAux_le {k : ℕ} {X : Fin k → Type u} (hk 
     ∀ (t : ℕ) (ht : t ≤ k - 1) (acc : ℕ),
       (symAnyProtocolAux hk C b t ht acc).depth ≤ t * b + 1
   | 0, _, _ => by simp [symAnyProtocolAux]
-  | t + 1, ht, acc => by
-    simp only [symAnyProtocolAux]
-    refine (ViewProtocol.depth_sendBits_le fun bits =>
-      depth_symAnyProtocolAux_le hk C b t (by omega)
-        (acc + (BitString.equivFin b bits : ℕ))).trans ?_
-    have : (t + 1) * b = b + t * b := by ring
-    omega
+  | t + 1, ht, acc =>
+    (ViewProtocol.depth_sendBits_le fun _ =>
+      depth_symAnyProtocolAux_le hk C b t (by omega) _).trans (by nlinarith)
 
 private theorem run_symAnyProtocolAux {k : ℕ} {X : Fin k → Type u} (hk : 1 ≤ k)
     (C : SymAnyGateOn X) {b : ℕ} (hb : C.gateCount < 2 ^ b) :
@@ -425,31 +383,20 @@ private theorem run_symAnyProtocolAux {k : ℕ} {X : Fin k → Type u} (hk : 1 �
   | 0, _, acc, x => by
     simp only [symAnyProtocolAux, ViewProtocol.run_speak, ViewProtocol.run_output,
       Nat.not_lt_zero, filter_false, sum_empty, add_zero]
-    cases C.out (acc + playerGateCount C ⟨k - 1, by omega⟩ (NOF.view ⟨k - 1, by omega⟩ x)) <;> rfl
+    cases C.out _ <;> rfl
   | t + 1, ht, acc, x => by
-    simp only [symAnyProtocolAux, ViewProtocol.run_sendBits]
-    have hlt : playerGateCount C ⟨t, by omega⟩ (NOF.view ⟨t, by omega⟩ x) < 2 ^ b :=
-      (playerGateCount_le C _ _).trans_lt hb
-    have hrec := run_symAnyProtocolAux hk C hb t (by omega)
-      (acc + playerGateCount C ⟨t, by omega⟩ (NOF.view ⟨t, by omega⟩ x)) x
-    rw [NOF.Protocol.run] at hrec
-    rw [Equiv.apply_symm_apply, Fin.val_mk, Nat.mod_eq_of_lt hlt, hrec]
+    simp only [symAnyProtocolAux, ViewProtocol.run_sendBits, Equiv.apply_symm_apply,
+      Fin.val_mk, Nat.mod_eq_of_lt ((playerGateCount_le C _ _).trans_lt hb)]
+    rw [show ViewProtocol.run NOF.view (symAnyProtocolAux hk C b t (by omega) _) x = _ from
+      run_symAnyProtocolAux hk C hb t (by omega) _ x]
     congr 1
-    have hsplit :
-        (∑ pl : Fin k with pl.val < t + 1, playerGateCount C pl (NOF.view pl x)) =
-          (∑ pl : Fin k with pl.val < t, playerGateCount C pl (NOF.view pl x)) +
-            playerGateCount C ⟨t, by omega⟩ (NOF.view ⟨t, by omega⟩ x) := by
-      have hset : (univ.filter fun pl : Fin k => pl.val < t + 1) =
-          insert (⟨t, by omega⟩ : Fin k) (univ.filter fun pl : Fin k => pl.val < t) := by
-        ext pl
-        simp only [mem_filter, mem_univ, true_and, mem_insert, Fin.ext_iff]
-        omega
-      rw [hset, sum_insert (by simp)]
-      ring
-    rw [hsplit]
-    ring
+    rw [show (univ.filter fun pl : Fin k => pl.val < t + 1) =
+        insert ⟨t, by omega⟩ (univ.filter fun pl : Fin k => pl.val < t) from
+      Finset.ext fun pl => by grind [Fin.ext_iff], sum_insert (by simp)]
+    omega
 
-/-- **Deterministic NOF protocol for `SYM ∘ ANY_{k-1}`** (Håstad–Goldmann 1991): for any `k : ℕ`
+/-- **Deterministic NOF protocol for whole-block-omission `SYM ∘ ANY_{k-1}`** (library derivation
+adapting the communication and gate-counting argument of [HastadGoldmann1991, §3]): for any `k : ℕ`
 and arbitrary forehead types `X : Fin k → Type u`, every `s`-gate `SymAnyGateOn X` has `k`-party
 deterministic NOF communication complexity at most `(k - 1) * Nat.clog 2 (s + 1) + 1`. -/
 theorem ecomplexityFun_symAnyGateOn_le {k : ℕ} {X : Fin k → Type u}
@@ -458,19 +405,22 @@ theorem ecomplexityFun_symAnyGateOn_le {k : ℕ} {X : Fin k → Type u}
       ((k - 1) * Nat.clog 2 (C.gateCount + 1) + 1 : ℕ) := by
   rw [ViewProtocol.ecomplexityFun_le_iff]
   rcases Nat.eq_zero_or_pos k with rfl | hk
-  · refine ⟨ViewProtocol.output (C.eval fun i => i.elim0), funext fun x => ?_, by
-      simp only [ViewProtocol.depth, Nat.zero_le]⟩
-    have hx : x = fun i => i.elim0 := funext fun i => i.elim0
-    simp only [ViewProtocol.run_output, hx]
+  · refine ⟨.output (C.eval fun i => i.elim0), funext fun x => ?_,
+      by simp only [ViewProtocol.depth, Nat.zero_le]⟩
+    rw [ViewProtocol.run_output, show x = fun i => i.elim0 from funext fun i => i.elim0]
   set b := Nat.clog 2 (C.gateCount + 1)
-  have hb : C.gateCount < 2 ^ b :=
-    Nat.lt_of_succ_le (Nat.le_pow_clog one_lt_two (C.gateCount + 1))
+  have hb : C.gateCount < 2 ^ b := Nat.lt_of_succ_le (Nat.le_pow_clog one_lt_two _)
   refine ⟨symAnyProtocolAux hk C b (k - 1) le_rfl 0, funext fun x => ?_,
     depth_symAnyProtocolAux_le hk C b (k - 1) le_rfl 0⟩
-  have hrec := run_symAnyProtocolAux hk C hb (k - 1) le_rfl 0 x
-  rw [NOF.Protocol.run] at hrec
-  rw [hrec, zero_add, sum_playerGateCount_lt_add_last hk C x]
-  rfl
+  rw [show ViewProtocol.run NOF.view (symAnyProtocolAux hk C b (k - 1) le_rfl 0) x = _ from
+      run_symAnyProtocolAux hk C hb (k - 1) le_rfl 0 x, zero_add,
+    SymAnyGateOn.eval, ← sum_playerGateCount_eq_count C x,
+    ← sum_erase_add _ _ (mem_univ ⟨k - 1, by omega⟩)]
+  congr 3
+  ext pl
+  have := pl.isLt
+  simp only [mem_filter, mem_univ, true_and, mem_erase, and_true, ne_eq, Fin.ext_iff]
+  omega
 
 /-! ### 4. Generic cylinder-intersection correlation bounds and signed-top NOF discrepancy bridge -/
 
@@ -479,8 +429,8 @@ theorem ecomplexityFun_symAnyGateOn_le {k : ℕ} {X : Fin k → Type u}
 private theorem abs_sum_pmf_signVal_le_discrepancy {k : ℕ} {X : Fin k → Type u} [∀ i, Fintype (X i)]
     (ν : PMF (∀ i : Fin k, X i)) (f : (∀ i : Fin k, X i) → Bool) :
     |∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x)| ≤ NOF.discrepancy ν f := by
-  have h := ViewProtocol.abs_sum_le_discrepancy NOF.view ν f (fun _ _ => true)
-  simpa only [ViewProtocol.viewCylinder_true, Set.mem_univ, filter_true] using h
+  simpa only [ViewProtocol.viewCylinder_true, Set.mem_univ, filter_true] using
+    ViewProtocol.abs_sum_le_discrepancy NOF.view ν f (fun _ _ => true)
 
 /-- Any player-free Boolean gate `g (NOF.view i x)` has indicator equal to a single cylinder
 intersection, so its signed correlation with any `f` under any distribution `ν` is bounded by
@@ -490,28 +440,17 @@ theorem abs_sum_pmf_signVal_mul_viewGate_le {k : ℕ} {X : Fin k → Type u} [�
     (g : NOF.View X i → Bool) :
     |∑ x : ∀ j : Fin k, X j, (ν x).toReal * signVal (f x) * ((g (NOF.view i x)).toNat : ℝ)| ≤
       NOF.discrepancy ν f := by
-  let φ : ∀ j : Fin k, NOF.View X j → Bool :=
-    fun j v => if h : j = i then g (h ▸ v) else true
+  let φ : ∀ j : Fin k, NOF.View X j → Bool := fun j v => if h : j = i then g (h ▸ v) else true
   have hmem (x : ∀ j : Fin k, X j) :
       x ∈ NOF.cylinderIntersection φ ↔ g (NOF.view i x) = true := by
     simp only [ViewProtocol.mem_viewCylinder, φ]
-    constructor
-    · intro hx
-      have := hx i
-      simpa only [dite_true] using this
-    · intro hg j
-      by_cases h : j = i
-      · subst h; simpa only [dite_true] using hg
-      · simp only [h, dite_false]
-  have heq :
-      (∑ x : ∀ j : Fin k, X j, (ν x).toReal * signVal (f x) * ((g (NOF.view i x)).toNat : ℝ)) =
-        ∑ x with x ∈ NOF.cylinderIntersection φ, (ν x).toReal * signVal (f x) := by
-    rw [sum_filter]
-    refine sum_congr rfl fun x _ => ?_
-    simp only [hmem x]
-    cases g (NOF.view i x) <;> norm_num
-  rw [heq]
-  exact ViewProtocol.abs_sum_le_discrepancy NOF.view ν f φ
+    exact ⟨fun hx => by simpa using hx i, fun hg j => by
+      rcases eq_or_ne j i with rfl | h
+      · simpa using hg
+      · simp [h]⟩
+  simpa only [sum_filter, hmem,
+    show ∀ (a : ℝ) (b : Bool), (if b = true then a else 0) = a * b.toNat from
+      fun a b => by cases b <;> simp] using ViewProtocol.abs_sum_le_discrepancy NOF.view ν f φ
 
 /-- Every `s`-gate `SymAnyGateOn X` partitions its accepting set into at most
 `(s + 1) ^ (k - 1)` disjoint cylinder intersections, bounding its correlation with any `f` under
@@ -521,86 +460,37 @@ theorem abs_sum_pmf_signVal_mul_symAnyOn_le {k : ℕ} {X : Fin k → Type u} [�
     (C : SymAnyGateOn X) :
     |∑ x : ∀ j : Fin k, X j, (ν x).toReal * signVal (f x) * ((C.eval x).toNat : ℝ)| ≤
       ((C.gateCount + 1 : ℕ) : ℝ) ^ (k - 1) * NOF.discrepancy ν f := by
-  rcases Nat.eq_zero_or_pos k with rfl | hk
-  · simp only [Nat.zero_sub, pow_zero, one_mul]
-    have hx (x : ∀ j : Fin 0, X j) : x = fun j => j.elim0 := funext fun j => j.elim0
+  cases k with
+  | zero =>
+    have hconst (x : ∀ j : Fin 0, X j) : C.eval x = C.eval (fun j => j.elim0) :=
+      congrArg C.eval (funext fun j => j.elim0)
     cases hb : C.eval (fun j => j.elim0)
-    · simp only [show ∀ x, C.eval x = false from fun x => (hx x).symm ▸ hb,
-        Bool.toNat_false, Nat.cast_zero, mul_zero, sum_const_zero, abs_zero]
-      exact ViewProtocol.discrepancy_nonneg
-    · simpa only [show ∀ x, C.eval x = true from fun x => (hx x).symm ▸ hb,
-        Bool.toNat_true, Nat.cast_one, mul_one] using abs_sum_pmf_signVal_le_discrepancy ν f
-  let last : Fin k := ⟨k - 1, by omega⟩
-  let φ (c : Fin (k - 1) → Fin (C.gateCount + 1)) : ∀ j : Fin k, NOF.View X j → Bool :=
-    fun j v =>
-      if h : j.val < k - 1 then
-        decide (playerGateCount C j v = (c ⟨j.val, h⟩).val)
-      else
-        C.out (playerGateCount C j v + ∑ t : Fin (k - 1), (c t).val)
-  let tupleOf (x : ∀ j : Fin k, X j) : Fin (k - 1) → Fin (C.gateCount + 1) :=
-    fun t => ⟨playerGateCount C ⟨t.val, by omega⟩ (NOF.view ⟨t.val, by omega⟩ x),
-      Nat.lt_succ_of_le (playerGateCount_le C _ _)⟩
-  have hsum_tuple (x : ∀ j : Fin k, X j) :
-      playerGateCount C last (NOF.view last x) + ∑ t : Fin (k - 1), (tupleOf x t).val =
-        C.count x := by
-    rw [Nat.add_comm, ← sum_playerGateCount_lt_add_last hk C x]
-    congr 1
-    exact Finset.sum_bij (fun t _ => (⟨t.val, by omega⟩ : Fin k))
-      (fun t _ => mem_filter.mpr ⟨mem_univ _, t.isLt⟩)
-      (fun _ _ _ _ h => Fin.ext (by simpa only [Fin.ext_iff] using h))
-      (fun j hj => ⟨⟨j.val, (mem_filter.mp hj).2⟩, mem_univ _, Fin.ext rfl⟩)
-      (fun _ _ => rfl)
-  have hmem (c : Fin (k - 1) → Fin (C.gateCount + 1)) (x : ∀ j : Fin k, X j) :
-      x ∈ NOF.cylinderIntersection (φ c) ↔ tupleOf x = c ∧ C.eval x = true := by
-    simp only [ViewProtocol.mem_viewCylinder, φ]
-    constructor
-    · intro hx
-      have htup : tupleOf x = c := by
-        funext t
-        have ht := hx ⟨t.val, by omega⟩
-        simp only [t.isLt, dite_true, decide_eq_true_eq] at ht
-        exact Fin.ext ht
-      refine ⟨htup, ?_⟩
-      have hlast := hx last
-      simp only [last, lt_irrefl, dite_false] at hlast
-      rw [← htup] at hlast
-      rw [SymAnyGateOn.eval, ← hsum_tuple x]
-      exact hlast
-    · rintro ⟨rfl, heval⟩ j
-      by_cases hj : j.val < k - 1
-      · simp only [hj, dite_true, decide_eq_true_eq, tupleOf]
-      · simp only [hj, dite_false]
-        have hjeq : j = last := Fin.ext (by dsimp only [last]; omega)
-        subst hjeq
-        rw [hsum_tuple x]
-        exact heval
-  have hdecomp :
-      (∑ x : ∀ j : Fin k, X j, (ν x).toReal * signVal (f x) * ((C.eval x).toNat : ℝ)) =
-        ∑ c : Fin (k - 1) → Fin (C.gateCount + 1),
-          ∑ x with x ∈ NOF.cylinderIntersection (φ c), (ν x).toReal * signVal (f x) := by
-    trans ∑ x : ∀ j : Fin k, X j, ∑ c : Fin (k - 1) → Fin (C.gateCount + 1),
-        if x ∈ NOF.cylinderIntersection (φ c) then (ν x).toReal * signVal (f x) else 0
-    · refine sum_congr rfl fun x _ => ?_
-      simp_rw [hmem]
-      cases he : C.eval x
-      · simp only [Bool.false_eq_true, and_false, ite_false, sum_const_zero, Bool.toNat_false,
-          Nat.cast_zero, mul_zero]
-      · simp only [and_true, Bool.toNat_true, Nat.cast_one, mul_one, sum_ite_eq, mem_univ,
-          ite_true]
-    · rw [Finset.sum_comm]
-      exact sum_congr rfl fun c _ => (sum_filter _ _).symm
-  rw [hdecomp]
-  calc
-    |∑ c : Fin (k - 1) → Fin (C.gateCount + 1),
-        ∑ x with x ∈ NOF.cylinderIntersection (φ c), (ν x).toReal * signVal (f x)|
-      ≤ ∑ c : Fin (k - 1) → Fin (C.gateCount + 1),
-          |∑ x with x ∈ NOF.cylinderIntersection (φ c), (ν x).toReal * signVal (f x)| :=
-          Finset.abs_sum_le_sum_abs _ _
-    _ ≤ ∑ _c : Fin (k - 1) → Fin (C.gateCount + 1), NOF.discrepancy ν f :=
-          sum_le_sum fun c _ => ViewProtocol.abs_sum_le_discrepancy NOF.view ν f (φ c)
-    _ = ((C.gateCount + 1 : ℕ) : ℝ) ^ (k - 1) * NOF.discrepancy ν f := by
-          simp only [sum_const, card_univ, Fintype.card_fun, Fintype.card_fin, nsmul_eq_mul,
-            Nat.cast_pow]
+    · simp [hconst, hb, ViewProtocol.discrepancy_nonneg]
+    · simpa [hconst, hb] using abs_sum_pmf_signVal_le_discrepancy ν f
+  | succ k =>
+    let φ (c : Fin k → Fin (C.gateCount + 1)) : ∀ j : Fin (k + 1), NOF.View X j → Bool :=
+      Fin.lastCases (fun v => C.out (playerGateCount C (Fin.last k) v + ∑ t, (c t).val))
+        fun t v => decide (playerGateCount C t.castSucc v = (c t).val)
+    let tupleOf (x : ∀ j : Fin (k + 1), X j) : Fin k → Fin (C.gateCount + 1) :=
+      fun t => ⟨playerGateCount C t.castSucc (NOF.view t.castSucc x),
+        Nat.lt_succ_of_le (playerGateCount_le C _ _)⟩
+    have hmem (c : Fin k → Fin (C.gateCount + 1)) (x : ∀ j : Fin (k + 1), X j) :
+        x ∈ NOF.cylinderIntersection (φ c) ↔ tupleOf x = c ∧ C.eval x = true := by
+      simp only [ViewProtocol.mem_viewCylinder, Fin.forall_fin_succ', φ, Fin.lastCases_last,
+        Fin.lastCases_castSucc, decide_eq_true_eq, funext_iff, Fin.ext_iff, tupleOf]
+      exact and_congr_right fun ht => by
+        rw [SymAnyGateOn.eval, ← sum_playerGateCount_eq_count C x, Fin.sum_univ_castSucc,
+          Nat.add_comm (∑ i, _)]
+        simp [ht]
+    rw [show (∑ x, (ν x).toReal * signVal (f x) * ((C.eval x).toNat : ℝ)) =
+        ∑ c : Fin k → Fin (C.gateCount + 1),
+          ∑ x with x ∈ NOF.cylinderIntersection (φ c), (ν x).toReal * signVal (f x) by
+      simp_rw [sum_filter, hmem]
+      rw [Finset.sum_comm]
+      exact sum_congr rfl fun x _ => by cases C.eval x <;> simp]
+    exact (Finset.abs_sum_le_sum_abs _ _).trans <|
+      (sum_le_sum fun c _ => ViewProtocol.abs_sum_le_discrepancy NOF.view ν f (φ c)).trans_eq
+        (by simp [Nat.cast_pow])
 
 /-- Convert a `{0, 1}`-indicator correlation bound with `f` under `ν` into a `±1` correlation bound
 using `|bias_ν(f)| ≤ NOF.discrepancy ν f`. -/
@@ -609,20 +499,15 @@ private theorem abs_sum_pmf_signVal_mul_signVal_le {k : ℕ} {X : Fin k → Type
     |∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * signVal (g x)| ≤
       NOF.discrepancy ν f +
         2 * |∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * ((g x).toNat : ℝ)| := by
-  have heq :
-      (∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * signVal (g x)) =
-        (∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x)) -
-          2 * ∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * ((g x).toNat : ℝ) := by
+  rw [show (∑ x, (ν x).toReal * signVal (f x) * signVal (g x)) =
+      (∑ x, (ν x).toReal * signVal (f x)) -
+        2 * ∑ x, (ν x).toReal * signVal (f x) * ((g x).toNat : ℝ) by
     rw [mul_sum, ← sum_sub_distrib]
-    refine sum_congr rfl fun x _ => ?_
-    cases g x <;> simp only [signVal_true, signVal_false, Bool.toNat_true, Bool.toNat_false,
-      Nat.cast_one, Nat.cast_zero] <;> ring
-  rw [heq]
-  have htri := abs_sub (∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x))
-    (2 * ∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * ((g x).toNat : ℝ))
-  rw [abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 2)] at htri
-  have hbias := abs_sum_pmf_signVal_le_discrepancy ν f
-  linarith
+    exact sum_congr rfl fun x _ => by
+      cases g x <;> simp only [signVal_true, signVal_false, Bool.toNat_true, Bool.toNat_false,
+        Nat.cast_one, Nat.cast_zero] <;> linarith]
+  exact (abs_sub _ _).trans <| add_le_add (abs_sum_pmf_signVal_le_discrepancy ν f)
+    (le_of_eq (by rw [abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 2)]))
 
 /-- **Master generic signed-top NOF discrepancy bridge**: on any nonempty finite `k`-party product
 domain `∀ i : Fin k, X i` under the uniform distribution, if a signed integer-weight top threshold
@@ -647,80 +532,39 @@ theorem one_le_mul_discrepancy_of_nof_corr_bound {k S M_fac : ℕ} {X : Fin k �
     (1 : ℝ) ≤
       (16 * ((∑ j : Fin S, (c j).natAbs : ℕ) : ℝ) * (M_fac : ℝ) + 8) *
         NOF.discrepancy (PMF.uniformOfFintype (∀ i : Fin k, X i)) f := by
-  set W : ℕ := ∑ j : Fin S, (c j).natAbs
-  set N : ℕ := Fintype.card (∀ i : Fin k, X i)
+  set W : ℕ := ∑ j : Fin S, (c j).natAbs with hW
+  set N : ℕ := Fintype.card (∀ i : Fin k, X i) with hN
   set ν := PMF.uniformOfFintype (∀ i : Fin k, X i)
   set D : ℝ := NOF.discrepancy ν f
-  have hNpos : (0 : ℝ) < (N : ℝ) := by
-    exact_mod_cast Fintype.card_pos (α := ∀ i : Fin k, X i)
-  have hD_nn : 0 ≤ D := ViewProtocol.discrepancy_nonneg
+  have hNpos : (0 : ℝ) < (N : ℝ) := by exact_mod_cast Fintype.card_pos (α := ∀ i : Fin k, X i)
   by_cases hD_big : (1 : ℝ) ≤ (8 * (W : ℝ) + 8) * D
-  · have hM_real : (1 : ℝ) ≤ (M_fac : ℝ) := by exact_mod_cast hM
-    have hcoeff : 8 * (W : ℝ) + 8 ≤ 16 * (W : ℝ) * (M_fac : ℝ) + 8 := by nlinarith
-    exact hD_big.trans (mul_le_mul_of_nonneg_right hcoeff hD_nn)
-  · push Not at hD_big
-    set μ : ℝ := |∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x)|
-    have hμ_le_D : μ ≤ D := abs_sum_pmf_signVal_le_discrepancy ν f
-    have hμ_nn : 0 ≤ μ := abs_nonneg _
-    have hunif (φ : (∀ i : Fin k, X i) → ℝ) :
-        |∑ x : ∀ i : Fin k, X i, φ x| =
-          (N : ℝ) * |∑ x : ∀ i : Fin k, X i, (ν x).toReal * φ x| := by
-      have hscale : (∑ x : ∀ i : Fin k, X i, (ν x).toReal * φ x) =
-          (N : ℝ)⁻¹ * ∑ x : ∀ i : Fin k, X i, φ x := by
-        rw [Finset.mul_sum]
-        refine sum_congr rfl fun x _ => ?_
-        simp only [ν, N, PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast]
-      rw [hscale, abs_mul, abs_of_pos (inv_pos.mpr hNpos)]
-      field_simp [hNpos.ne']
-    have hbias_abs : |∑ x : ∀ i : Fin k, X i, signVal (f x)| = (N : ℝ) * μ := hunif _
-    have hE_real :
-        (#(univ.filter fun x : ∀ i : Fin k, X i =>
-            intLtfEval c θ (fun j => h j x) ≠ f x) : ℝ) * (4 * ((W : ℝ) + 1)) ≤ (N : ℝ) := by
-      exact_mod_cast hE
-    have hD_lt : ((W : ℝ) + 1) * D < 1 / 8 := by linarith
-    have hμ_lt : μ < 1 / 8 := by nlinarith
-    have hdisc := Cslib.sub_le_sum_sum_natAbs_mul_of_intThreshold_disagree c θ h f
-    change (N : ℝ) -
-        2 * ((W : ℝ) + 1) *
-          (#(univ.filter fun x : ∀ i : Fin k, X i =>
-            intLtfEval c θ (fun j => h j x) ≠ f x) : ℝ) -
-        ((W : ℝ) + 1) * |∑ x : ∀ i : Fin k, X i, signVal (f x)| ≤ _ at hdisc
-    rw [hbias_abs] at hdisc
-    have hbot (j : Fin S) :
-        |∑ x : ∀ i : Fin k, X i, signVal (h j x) * signVal (f x)| ≤
-          (N : ℝ) * (D + 2 * ((M_fac : ℝ) * D + err)) := by
-      rw [hunif (fun x => signVal (h j x) * signVal (f x))]
-      have h1 := abs_sum_pmf_signVal_mul_signVal_le ν f (h j)
-      have hcomm : (∑ x : ∀ i : Fin k, X i, (ν x).toReal * (signVal (h j x) * signVal (f x))) =
-          ∑ x : ∀ i : Fin k, X i, (ν x).toReal * signVal (f x) * signVal (h j x) :=
-        sum_congr rfl fun x _ => by ring
-      rw [hcomm]
-      exact mul_le_mul_of_nonneg_left (by linarith [hcorr j]) hNpos.le
-    have hrhs :
-        (∑ j : Fin S, ((c j).natAbs : ℝ) *
-            |∑ x : ∀ i : Fin k, X i, signVal (h j x) * signVal (f x)|) ≤
-          (W : ℝ) * ((N : ℝ) * (D + 2 * ((M_fac : ℝ) * D + err))) := by
-      calc _ ≤ ∑ j : Fin S, ((c j).natAbs : ℝ) * ((N : ℝ) * (D + 2 * ((M_fac : ℝ) * D + err))) :=
-              sum_le_sum fun j _ => mul_le_mul_of_nonneg_left (hbot j) (Nat.cast_nonneg _)
-        _ = (∑ j : Fin S, ((c j).natAbs : ℝ)) * _ := (Finset.sum_mul _ _ _).symm
-        _ = (W : ℝ) * _ := by simp only [W, Nat.cast_sum]
-    have hWμ : ((W : ℝ) + 1) * μ < 1 / 8 := by nlinarith
-    have hWD : (W : ℝ) * D < 1 / 8 := by nlinarith
-    have hWerr : 2 * (W : ℝ) * err ≤ 1 / 8 := by linarith
-    have hE2 : 2 * ((W : ℝ) + 1) *
-        (#(univ.filter fun x : ∀ i : Fin k, X i =>
-          intLtfEval c θ (fun j => h j x) ≠ f x) : ℝ) ≤ (N : ℝ) / 2 := by nlinarith
-    have hcomb : (N : ℝ) * (1 - 1 / 2 - 1 / 8 - 1 / 8 - 1 / 8) ≤
-        (N : ℝ) * (2 * (W : ℝ) * (M_fac : ℝ) * D) := by nlinarith
-    have h18 : (1 / 8 : ℝ) ≤ 2 * (W : ℝ) * (M_fac : ℝ) * D := by nlinarith
-    nlinarith
-
-/-- Exact agreement (`∀ x, f x = g x`) satisfies the `1 / (4 * (W + 1))` disagreement-count
-bound. -/
-private theorem card_disagree_mul_le_of_eq {α : Type u} [Fintype α] {f g : α → Bool}
-    (h : ∀ x : α, f x = g x) (W : ℕ) :
-    #(univ.filter fun x : α => f x ≠ g x) * (4 * (W + 1)) ≤ Fintype.card α := by
-  simp only [h, ne_eq, not_true_eq_false, filter_false, card_empty, zero_mul, Nat.zero_le]
+  · exact hD_big.trans (mul_le_mul_of_nonneg_right
+      (by nlinarith [show (1 : ℝ) ≤ (M_fac : ℝ) from by exact_mod_cast hM])
+      ViewProtocol.discrepancy_nonneg)
+  push Not at hD_big
+  have hunif (φ : (∀ i : Fin k, X i) → ℝ) :
+      |∑ x, φ x| = (N : ℝ) * |∑ x, (ν x).toReal * φ x| := by
+    simp only [ν, N, PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+      ← Finset.mul_sum, abs_mul, abs_of_pos (inv_pos.mpr hNpos), ← mul_assoc,
+      mul_inv_cancel₀ hNpos.ne', one_mul]
+  have hE_real : (#(univ.filter fun x => decide (θ ≤ ∑ j, c j * ((h j x).toNat : ℤ)) ≠ f x) : ℝ) *
+      (4 * ((W : ℝ) + 1)) ≤ (N : ℝ) := by exact_mod_cast hE
+  have hdisc := Cslib.sub_le_sum_sum_natAbs_mul_of_intThreshold_disagree c θ h f
+  rw [← hN, ← hW, hunif (fun x => signVal (f x))] at hdisc
+  have hrhs : (∑ j : Fin S, ((c j).natAbs : ℝ) * |∑ x, signVal (h j x) * signVal (f x)|) ≤
+      (W : ℝ) * ((N : ℝ) * (D + 2 * ((M_fac : ℝ) * D + err))) :=
+    (sum_le_sum (g := fun j =>
+      ((c j).natAbs : ℝ) * ((N : ℝ) * (D + 2 * ((M_fac : ℝ) * D + err)))) fun j _ =>
+      mul_le_mul_of_nonneg_left (by
+        rw [hunif]
+        simp_rw [mul_comm (signVal (h j _)), ← mul_assoc]
+        exact mul_le_mul_of_nonneg_left
+          (by linarith [abs_sum_pmf_signVal_mul_signVal_le ν f (h j), hcorr j]) hNpos.le)
+        (Nat.cast_nonneg _)).trans_eq (by simp only [← Finset.sum_mul, ← Nat.cast_sum, W])
+  refine le_of_mul_le_mul_left ?_ hNpos
+  nlinarith [mul_le_mul_of_nonneg_left (abs_sum_pmf_signVal_le_discrepancy ν f : _ ≤ D)
+      (by positivity : (0 : ℝ) ≤ (W : ℝ) + 1),
+    mul_nonneg hNpos.le (ViewProtocol.discrepancy_nonneg : 0 ≤ D)]
 
 /-- **High-agreement discrepancy lower bound for `MAJ ∘ ANY_{k-1}` on any finite product domain**:
 any `MajOfAnyGateOn X` disagreeing with `f` on at most a `1 / (4 * (C.topWeightL1 + 1))` fraction
@@ -732,13 +576,13 @@ theorem one_le_mul_discrepancy_majOfAnyOn_approx {k : ℕ} {X : Fin k → Type u
         (4 * (C.topWeightL1 + 1)) ≤ Fintype.card (∀ i : Fin k, X i)) :
     (1 : ℝ) ≤ (16 * (C.topWeightL1 : ℝ) + 8) *
       NOF.discrepancy (PMF.uniformOfFintype (∀ i : Fin k, X i)) f := by
-  have h := one_le_mul_discrepancy_of_nof_corr_bound (M_fac := 1) le_rfl f C.topWeight
-    C.topThreshold (fun r x => C.gate r (NOF.view (C.owner r) x)) (err := 0)
-    (fun r => by
-      simpa only [Nat.cast_one, one_mul, add_zero] using
-        abs_sum_pmf_signVal_mul_viewGate_le (PMF.uniformOfFintype _) f (C.owner r) (C.gate r))
-    (by norm_num) hE
-  simpa only [MajOfAnyGateOn.topWeightL1, Nat.cast_one, mul_one] using h
+  simpa only [MajOfAnyGateOn.topWeightL1, Nat.cast_one, mul_one] using
+    one_le_mul_discrepancy_of_nof_corr_bound (M_fac := 1) le_rfl f C.topWeight C.topThreshold
+      (fun r x => C.gate r (NOF.view (C.owner r) x)) (err := 0)
+      (fun r => by
+        simpa only [Nat.cast_one, one_mul, add_zero] using
+          abs_sum_pmf_signVal_mul_viewGate_le (PMF.uniformOfFintype _) f (C.owner r) (C.gate r))
+      (by norm_num) hE
 
 /-- **High-agreement discrepancy lower bound for `MAJ ∘ SYM ∘ ANY_{k-1}` on any finite product
 domain**: any `MajOfSymAnyGateOn X` with middle gate counts at most `S_mid` disagreeing
@@ -751,48 +595,46 @@ theorem one_le_mul_discrepancy_majOfSymAnyOn_approx {k S_mid : ℕ} {X : Fin k �
         (4 * (C.topWeightL1 + 1)) ≤ Fintype.card (∀ i : Fin k, X i)) :
     (1 : ℝ) ≤ (16 * (C.topWeightL1 : ℝ) * ((S_mid + 1 : ℕ) : ℝ) ^ (k - 1) + 8) *
       NOF.discrepancy (PMF.uniformOfFintype (∀ i : Fin k, X i)) f := by
-  have h := one_le_mul_discrepancy_of_nof_corr_bound (M_fac := (S_mid + 1) ^ (k - 1))
-    (Nat.one_le_pow _ _ (Nat.succ_pos S_mid)) f C.topWeight C.topThreshold
-    (fun j x => (C.midGate j).eval x) (err := 0)
-    (fun j => by
-      rw [add_zero]
-      refine (abs_sum_pmf_signVal_mul_symAnyOn_le (PMF.uniformOfFintype _) f (C.midGate j)).trans ?_
-      have hpow : (((C.midGate j).gateCount + 1 : ℕ) : ℝ) ^ (k - 1) ≤
-          (((S_mid + 1) ^ (k - 1) : ℕ) : ℝ) := by
-        rw [Nat.cast_pow]
-        exact pow_le_pow_left₀ (Nat.cast_nonneg _)
-          (by exact_mod_cast Nat.add_le_add_right (hS j) 1) _
-      exact mul_le_mul_of_nonneg_right hpow ViewProtocol.discrepancy_nonneg)
-    (by norm_num) hE
-  simpa only [MajOfSymAnyGateOn.topWeightL1, Nat.cast_pow] using h
+  simpa only [MajOfSymAnyGateOn.topWeightL1, Nat.cast_pow] using
+    one_le_mul_discrepancy_of_nof_corr_bound (M_fac := (S_mid + 1) ^ (k - 1))
+      (Nat.one_le_pow _ _ (Nat.succ_pos S_mid)) f C.topWeight C.topThreshold
+      (fun j x => (C.midGate j).eval x) (err := 0)
+      (fun j => (abs_sum_pmf_signVal_mul_symAnyOn_le _ f (C.midGate j)).trans <|
+        (mul_le_mul_of_nonneg_right
+          (pow_le_pow_left₀ (Nat.cast_nonneg _)
+            (Nat.cast_le (α := ℝ).mpr (Nat.add_le_add_right (hS j) 1)) _)
+          ViewProtocol.discrepancy_nonneg).trans_eq (by rw [add_zero, Nat.cast_pow]))
+      (by norm_num) hE
 
-/-! ### 5. Håstad–Goldmann lower bounds on `NOF.gip` (`4 ^ k` exponent) -/
+/-! ### 5. Derived `NOF.gip` lower bounds and Minsky–Papert parity obstruction -/
 
-/-- **Håstad–Goldmann (1991) lower bound for `SYM ∘ ANY_{k-1}` on `NOF.gip`**: every `s`-gate
-`SymAnyGate k m` (`k ≥ 1`) computing `NOF.gip` satisfies
-`2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (s + 1) + 1)`. -/
+/-- **Derived size lower bound for `SYM ∘ ANY_{k-1}` on `NOF.gip`** (library derivation adapting
+[HastadGoldmann1991, §3] and [BabaiNisanSzegedy1992] to whole-block-omission symmetric-top
+circuits): every `s`-gate `SymAnyGate k m` (`k ≥ 1`) computing `NOF.gip` satisfies
+`2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (s + 1) + 1)` (non-vacuous for all `k ≥ 2` and all `m`; at
+`k = 1`, `SymAnyGate 1 m` computes only constant functions, so `h` holds only at `m = 0`). -/
 theorem two_mul_le_four_pow_mul_symAny_gip {k m : ℕ} (hk : 1 ≤ k) (C : SymAnyGate k m)
     (h : ∀ x : Fin k → BitString m, C.eval x = NOF.gip x) :
     2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (C.gateCount + 1) + 1) := by
   have : Nonempty (Fin k) := ⟨⟨0, hk⟩⟩
-  have hcomp : NOF.Protocol.ecomplexityFun (NOF.gip : (Fin k → BitString m) → Bool) ≤
-      ((k - 1) * Nat.clog 2 (C.gateCount + 1) + 1 : ℕ) := by
-    have heq : C.eval = NOF.gip := funext h
-    simpa only [heq] using ecomplexityFun_symAnyGateOn_le C
-  simpa only [Fintype.card_fin] using
-    NOF.Protocol.two_mul_le_four_pow_mul_of_ecomplexityFun_gip_le hcomp
+  simpa only [Fintype.card_fin] using NOF.Protocol.two_mul_le_four_pow_mul_of_ecomplexityFun_gip_le
+    (show NOF.Protocol.ecomplexityFun (NOF.gip : (Fin k → BitString m) → Bool) ≤
+      ((k - 1) * Nat.clog 2 (C.gateCount + 1) + 1 : ℕ) from
+      funext h ▸ ecomplexityFun_symAnyGateOn_le C)
 
-/-- **Håstad–Goldmann (1991) lower bound for canonical `SymAnd` of fan-in `< k` on `NOF.gip`**:
-every `SymAnd (Fin k × Fin m)` of fan-in `< k` computing `NOF.gip` satisfies
-`2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (C.size + 1) + 1)`. -/
+/-- **Derived size lower bound for canonical `SymAnd` of fan-in `< k` on `NOF.gip`** (library
+derivation adapting [HastadGoldmann1991, §3] and [BabaiNisanSzegedy1992] to symmetric-top
+`SYM ∘ AND` circuits): every `SymAnd (Fin k × Fin m)` of fan-in `< k` computing `NOF.gip` satisfies
+`2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (C.size + 1) + 1)` (non-vacuous for all `k ≥ 2` and all `m`;
+at `k = 1`, `fanIn < 1` forces empty conjunctions so `C` is constant, and `h` holds only at
+`m = 0`). -/
 theorem two_mul_le_four_pow_mul_symAnd_gip {k m : ℕ} (C : SymAnd (Fin k × Fin m))
     (hfan : C.fanIn < k)
     (h : ∀ x : Fin k → BitString m, C.eval (Function.uncurry x) = NOF.gip x) :
     2 * m ≤ 4 ^ k * ((k - 1) * Nat.clog 2 (C.size + 1) + 1) := by
   obtain ⟨G, hsz, heval⟩ :=
     exists_symAnyGateOn_of_symAnd (X := fun _ : Fin k => BitString m) (fun _ b => b) C hfan
-  rw [← hsz]
-  exact two_mul_le_four_pow_mul_symAny_gip (by omega) G fun x => (heval x).trans (h x)
+  exact hsz ▸ two_mul_le_four_pow_mul_symAny_gip (by omega) G fun x => (heval x).trans (h x)
 
 /-- Convert a `1 ≤ R * disc_unif(GIP)` lower bound into `2 * m ≤ 4 ^ k * Nat.clog 2 R`. -/
 private theorem two_mul_le_four_pow_mul_gip_of_discrepancy_lb {k m R : ℕ} (hk : 1 ≤ k)
@@ -800,17 +642,26 @@ private theorem two_mul_le_four_pow_mul_gip_of_discrepancy_lb {k m R : ℕ} (hk 
       (R : ℝ) * NOF.discrepancy (PMF.uniformOfFintype (Fin k → BitString m)) NOF.gip) :
     2 * m ≤ 4 ^ k * Nat.clog 2 R := by
   have : Nonempty (Fin k) := ⟨⟨0, hk⟩⟩
-  have h1 : (1 : ℝ) ≤ (2 : ℝ) ^ Nat.clog 2 R *
-      NOF.discrepancy (PMF.uniformOfFintype (Fin k → BitString m)) NOF.gip :=
-    hD.trans (mul_le_mul_of_nonneg_right
-      (by exact_mod_cast Nat.le_pow_clog one_lt_two R) ViewProtocol.discrepancy_nonneg)
-  exact NOF.two_mul_le_four_pow_mul_of_cube_discrepancy (by omega) h1
+  exact NOF.two_mul_le_four_pow_mul_of_cube_discrepancy (by omega)
+    (hD.trans (mul_le_mul_of_nonneg_right
+      (by exact_mod_cast Nat.le_pow_clog one_lt_two R) ViewProtocol.discrepancy_nonneg))
     (by simpa only [Fintype.card_fin] using NOF.discrepancy_gip_pow_le (ι := Fin k) m)
 
-/-- **High-agreement Håstad–Goldmann lower bound for `MAJ ∘ ANY_{k-1}` on `NOF.gip`**:
-any `MajOfAnyGate k m` (`k ≥ 1`) with top `ℓ₁`-weight `W_top` disagreeing with `NOF.gip` on at
-most a `1 / (4 * (W_top + 1))` fraction of inputs satisfies
-`2 * m ≤ 4 ^ k * Nat.clog 2 (16 * W_top + 8)`. -/
+/-- **Contrapositive small-weight high-agreement bound for signed-weight `MAJ ∘ ANY_{k-1}` on
+`NOF.gip`** (library derivation adapting the correlation ideas of
+[HastadGoldmann1991, §3, Lemmas 3–4] and [BabaiNisanSzegedy1992] to whole-block-omission,
+signed-weight, high-agreement circuits): any `MajOfAnyGate k m` (`k ≥ 1`) of top `ℓ₁`-weight
+`W_top` disagreeing with `NOF.gip` on at most a `1 / (4 * (W_top + 1))` fraction of inputs
+satisfies `2 * m ≤ 4 ^ k * Nat.clog 2 (16 * W_top + 8)`. Equivalently, once
+`2 * m > 4 ^ k * Nat.clog 2 (16 * W_top + 8)`, every weight-`W_top` `MajOfAnyGate k m` errs on
+strictly more than a `1 / (4 * (W_top + 1))` fraction of inputs.
+
+Because every `MajOfAnyGate k m` errs at least once on each of the `2 ^ (k * (m - k))`
+parity-restricted `k`-cubes when `1 ≤ k ≤ m` (cf. `not_exists_majOfAnyGate_eval_eq_gip`), its error
+fraction on `NOF.gip` is at least `2 ^ (-k ^ 2)` for `m ≥ k`. Consequently `hE` forces
+`4 * (C.topWeightL1 + 1) ≤ 2 ^ (k ^ 2)` whenever `m ≥ k`, so `hE` is unsatisfiable for all `C` when
+`k = 1, m ≥ 1` or when `k ≥ 2` and `2 * m > 4 ^ k * (k ^ 2 + 2)` (leaving no fixed-`k`, `m → ∞`
+witness satisfying `hE`). -/
 theorem two_mul_le_four_pow_mul_majOfAny_gip_approx {k m : ℕ} (hk : 1 ≤ k)
     (C : MajOfAnyGate k m)
     (hE : #(univ.filter fun x : Fin k → BitString m => C.eval x ≠ NOF.gip x) *
@@ -820,18 +671,74 @@ theorem two_mul_le_four_pow_mul_majOfAny_gip_approx {k m : ℕ} (hk : 1 ≤ k)
     simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] using
       one_le_mul_discrepancy_majOfAnyOn_approx NOF.gip C hE)
 
-/-- **Exact Håstad–Goldmann lower bound for `MAJ ∘ ANY_{k-1}` on `NOF.gip`**:
-every `MajOfAnyGate k m` (`k ≥ 1`) computing `NOF.gip` satisfies
-`2 * m ≤ 4 ^ k * Nat.clog 2 (16 * C.topWeightL1 + 8)`. -/
-theorem two_mul_le_four_pow_mul_majOfAny_gip {k m : ℕ} (hk : 1 ≤ k)
-    (C : MajOfAnyGate k m) (h : ∀ x : Fin k → BitString m, C.eval x = NOF.gip x) :
-    2 * m ≤ 4 ^ k * Nat.clog 2 (16 * C.topWeightL1 + 8) :=
-  two_mul_le_four_pow_mul_majOfAny_gip_approx hk C (card_disagree_mul_le_of_eq h C.topWeightL1)
+/-- **Exact impossibility for `MAJ ∘ ANY_{k-1}` on `NOF.gip` via the Minsky–Papert parity
+obstruction**: whenever `1 ≤ k ≤ m`, restricting `NOF.gip` to the diagonal `k`-cube where column
+`j < k` equals `a ⟨j, _⟩` for player `j` and `true` for all other players (with columns `j ≥ k`
+fixed to `false`) recovers `Cslib.parity k`, while every player-free bottom gate omits at least one
+coordinate of `a` and therefore has zero signed correlation with `Cslib.parity k`. Applying the
+Minsky–Papert §3.1 parity obstruction [Minsky and Papert (1969); 1988 expanded edition,
+Theorem 3.1.1, §3.1, pp. 56–57][MinskyPapert1969], no `MajOfAnyGate k m` (of any gate count or
+signed integer weights) computes `NOF.gip`. -/
+theorem not_exists_majOfAnyGate_eval_eq_gip {k m : ℕ} (hk : 1 ≤ k) (hkm : k ≤ m) :
+    ¬ ∃ C : MajOfAnyGate k m, ∀ x : Fin k → BitString m, C.eval x = NOF.gip x := by
+  classical
+  rintro ⟨C, hC⟩
+  let embed (a : BitString k) : Fin k → BitString m := fun i j =>
+    if j.val < k then (if j.val = i.val then a i else true) else false
+  have hgip (a : BitString k) : NOF.gip (embed a) = parity k a := by
+    rw [NOF.gip, parity, parityOn_eq_sum,
+      ← Finset.sum_subset (subset_univ (univ.map (Fin.castLEEmb hkm))) fun j _ hj => by
+        have hnot : ¬ j.val < k := fun hlt =>
+          hj (mem_map.mpr ⟨⟨j.val, hlt⟩, mem_univ _, Fin.ext rfl⟩)
+        exact Finset.prod_eq_zero (mem_univ ⟨0, hk⟩) (by simp [embed, hnot, Bool.zero_eq_false]),
+      sum_map]
+    refine sum_congr rfl fun t _ => ?_
+    exact (Finset.prod_eq_single t
+      (fun i _ hit => by
+        simp [embed, t.isLt, show t.val ≠ i.val from fun hv => hit (Fin.ext hv.symm),
+          Bool.one_eq_true])
+      (fun h => absurd (mem_univ t) h)).trans (by simp [embed, t.isLt])
+  have hinv (p : Fin k) :
+      Function.Involutive (fun a : BitString k => Function.update a p (!a p)) :=
+    fun a => by simp only [Function.update_self, Bool.not_not, Function.update_idem,
+      Function.update_eq_self]
+  let flipAt (p : Fin k) : BitString k ≃ BitString k := (hinv p).toPerm
+  have hflip (p : Fin k) (a : BitString k) :
+      signVal (parity k (flipAt p a)) = -signVal (parity k a) := by
+    simp only [flipAt, Function.Involutive.coe_toPerm, parity_update_not, signVal_not]
+  have hbias : (∑ a : BitString k, signVal (parity k a)) = 0 := by
+    have h := (flipAt ⟨0, hk⟩).sum_comp (fun a => signVal (parity k a))
+    simp only [hflip, sum_neg_distrib] at h
+    linarith
+  let g (r : Fin C.gateCount) (a : BitString k) : Bool :=
+    C.gate r (NOF.view (C.owner r) (embed a))
+  have hcorr (r : Fin C.gateCount) :
+      (∑ a : BitString k, signVal (g r a) * signVal (parity k a)) = 0 := by
+    have hg_inv (a : BitString k) : g r (flipAt (C.owner r) a) = g r a :=
+      congrArg (C.gate r) <| funext fun q => funext fun j => by
+        dsimp only [NOF.view, embed, flipAt]
+        rw [Function.Involutive.coe_toPerm, Function.update_of_ne q.property]
+    have h := (flipAt (C.owner r)).sum_comp (fun a => signVal (g r a) * signVal (parity k a))
+    simp only [hg_inv, hflip, mul_neg, sum_neg_distrib] at h
+    linarith
+  have hdisc :=
+    Cslib.sub_le_sum_sum_natAbs_mul_of_intThreshold_disagree C.topWeight C.topThreshold g (parity k)
+  have hfilt : (univ.filter fun a : BitString k =>
+      decide (C.topThreshold ≤ ∑ r, C.topWeight r * ((g r a).toNat : ℤ)) ≠ parity k a) = ∅ := by
+    ext a
+    simp only [mem_filter, mem_univ, true_and, notMem_empty, iff_false, not_not, ← hgip a,
+      ← hC (embed a), MajOfAnyGateOn.eval, intLtfEval, g]
+  simp only [hfilt, card_empty, Nat.cast_zero, mul_zero, sub_zero, hbias, abs_zero,
+    hcorr, sum_const_zero] at hdisc
+  linarith [show (0 : ℝ) < (Fintype.card (BitString k) : ℝ) from by exact_mod_cast Fintype.card_pos]
 
-/-- **High-agreement Håstad–Goldmann (1991) lower bound for `MAJ ∘ SYM ∘ ANY_{k-1}` on `NOF.gip`**:
-any `MajOfSymAnyGate k m` (`k ≥ 1`) with top `ℓ₁`-weight `W_top` and middle gate counts at most
-`S_mid` disagreeing with `NOF.gip` on at most a `1 / (4 * (W_top + 1))` fraction of inputs satisfies
-`2 * m ≤ 4 ^ k * Nat.clog 2 (16 * W_top * (S_mid + 1) ^ (k - 1) + 8)`. -/
+/-- **Derived high-agreement lower bound for signed-weight `MAJ ∘ SYM ∘ ANY_{k-1}` on `NOF.gip`**
+(library derivation adapting [HastadGoldmann1991, §3, Theorem 2 and Lemmas 3–4] and
+[BabaiNisanSzegedy1992] to whole-block-omission, symmetric-middle, signed-weight, high-agreement
+circuits): any `MajOfSymAnyGate k m` (`k ≥ 1`) with top `ℓ₁`-weight `W_top` and middle gate counts
+at most `S_mid` disagreeing with `NOF.gip` on at most a `1 / (4 * (W_top + 1))` fraction of inputs
+satisfies `2 * m ≤ 4 ^ k * Nat.clog 2 (16 * W_top * (S_mid + 1) ^ (k - 1) + 8)` (non-vacuous for
+all `k ≥ 2` and all `m`; at `k = 1`, `MajOfSymAnyGate 1 m` computes only constant functions). -/
 theorem two_mul_le_four_pow_mul_majOfSymAny_gip_approx {k m S_mid : ℕ} (hk : 1 ≤ k)
     (C : MajOfSymAnyGate k m) (hS : ∀ j : Fin C.midCount, (C.midGate j).gateCount ≤ S_mid)
     (hE : #(univ.filter fun x : Fin k → BitString m => C.eval x ≠ NOF.gip x) *
@@ -841,14 +748,62 @@ theorem two_mul_le_four_pow_mul_majOfSymAny_gip_approx {k m S_mid : ℕ} (hk : 1
     simpa only [Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
       one_le_mul_discrepancy_majOfSymAnyOn_approx NOF.gip C hS hE)
 
-/-- **Exact Håstad–Goldmann (1991) lower bound for `MAJ ∘ SYM ∘ ANY_{k-1}` on `NOF.gip`**:
-every `MajOfSymAnyGate k m` (`k ≥ 1`) computing `NOF.gip` satisfies
-`2 * m ≤ 4 ^ k * Nat.clog 2 (16 * C.topWeightL1 * (C.maxMidGateCount + 1) ^ (k - 1) + 8)`. -/
+/-- **Derived exact lower bound for signed-weight `MAJ ∘ SYM ∘ ANY_{k-1}` on `NOF.gip`**
+(library derivation adapting [HastadGoldmann1991, §3, Theorem 2 and Lemmas 3–4] and
+[BabaiNisanSzegedy1992] to whole-block-omission, symmetric-middle, signed-weight circuits;
+[HastadGoldmann1991, §3, Theorem 2] itself concerns unweighted depth-three threshold circuits with
+bounded bottom input fan-in): every `MajOfSymAnyGate k m` (`k ≥ 1`) computing `NOF.gip` satisfies
+`2 * m ≤ 4 ^ k * Nat.clog 2 (16 * C.topWeightL1 * (C.maxMidGateCount + 1) ^ (k - 1) + 8)`
+(non-vacuous for all `k ≥ 2` and all `m`; at `k = 1`, `MajOfSymAnyGate 1 m` computes only constant
+functions). -/
 theorem two_mul_le_four_pow_mul_majOfSymAny_gip {k m : ℕ} (hk : 1 ≤ k)
     (C : MajOfSymAnyGate k m) (h : ∀ x : Fin k → BitString m, C.eval x = NOF.gip x) :
     2 * m ≤ 4 ^ k * Nat.clog 2 (16 * C.topWeightL1 * (C.maxMidGateCount + 1) ^ (k - 1) + 8) :=
   two_mul_le_four_pow_mul_majOfSymAny_gip_approx hk C
-    (fun j => Finset.le_sup (f := fun j => (C.midGate j).gateCount) (mem_univ j))
-    (card_disagree_mul_le_of_eq h C.topWeightL1)
+    (fun j => Finset.le_sup (f := fun j => (C.midGate j).gateCount) (mem_univ j)) (by simp [h])
+
+-- Non-vacuity and boundary witnesses for `NOF.gip` at `k = 2`:
+-- (1) at `m = 1 < k`, a 2-gate `MajOfAnyGate 2 1` computes `NOF.gip` (`x 0 0 && x 1 0`);
+-- (2) at `m = 2 = k`, no `MajOfAnyGate 2 2` computes `NOF.gip`, whereas explicit 15-gate
+--     binary-weighted `SymAnd (Fin 2 × Fin 2)` (of fan-in `1 < 2`) and `SymAnyGate 2 2` circuits
+--     (and hence a 1-middle-gate `MajOfSymAnyGate 2 2`) compute `NOF.gip`.
+private example :
+    (∃ C : MajOfAnyGate 2 1, ∀ x : Fin 2 → BitString 1, C.eval x = NOF.gip x) ∧
+    (¬ ∃ C : MajOfAnyGate 2 2, ∀ x : Fin 2 → BitString 2, C.eval x = NOF.gip x) ∧
+    (∃ S : SymAnd (Fin 2 × Fin 2), S.fanIn < 2 ∧
+      ∀ x : Fin 2 → BitString 2, S.eval (Function.uncurry x) = NOF.gip x) ∧
+    (∃ G : SymAnyGate 2 2, ∀ x : Fin 2 → BitString 2, G.eval x = NOF.gip x) ∧
+    (∃ M : MajOfSymAnyGate 2 2, ∀ x : Fin 2 → BitString 2, M.eval x = NOF.gip x) := by
+  let C21 : MajOfAnyGate 2 1 :=
+    { gateCount := 2
+      topWeight := fun _ => 1
+      topThreshold := 2
+      owner := fun r => if r.val = 0 then 1 else 0
+      gate := fun r v =>
+        if h : r.val = 0 then v ⟨0, by simp [h]⟩ 0
+        else v ⟨1, by simp [h]⟩ 0 }
+  let S22 : SymAnd (Fin 2 × Fin 2) :=
+    { gates := (([{(0, 0)}] ++ List.replicate 2 {(0, 1)} ++
+        List.replicate 4 {(1, 0)} ++ List.replicate 8 {(1, 1)} :
+          List (Finset (Fin 2 × Fin 2))) : Multiset (Finset (Fin 2 × Fin 2)))
+      out := fun cnt =>
+        ((cnt.testBit 0 && cnt.testBit 2) != (cnt.testBit 1 && cnt.testBit 3)) }
+  let G22 : SymAnyGate 2 2 :=
+    { gateCount := 15
+      owner := fun r => if r.val < 3 then 1 else 0
+      gate := fun r v =>
+        if h : r.val < 3 then
+          v ⟨0, by simp [h]⟩ (if r.val < 1 then 0 else 1)
+        else
+          v ⟨1, by simp [h]⟩ (if r.val < 7 then 0 else 1)
+      out := fun cnt =>
+        ((cnt.testBit 0 && cnt.testBit 2) != (cnt.testBit 1 && cnt.testBit 3)) }
+  let M22 : MajOfSymAnyGate 2 2 :=
+    { midCount := 1
+      topWeight := fun _ => 1
+      topThreshold := 1
+      midGate := fun _ => G22 }
+  exact ⟨⟨C21, by decide⟩, not_exists_majOfAnyGate_eval_eq_gip (by decide) (by decide),
+    ⟨S22, by decide, by decide⟩, ⟨G22, by decide⟩, ⟨M22, by decide⟩⟩
 
 end Cslib.Circuits.Boolean

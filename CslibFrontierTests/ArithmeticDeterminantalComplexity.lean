@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Computability.Circuit.Arithmetic.Determinant.CaiChenLi
 import CslibFrontier.Computability.Circuit.Arithmetic.DeterminantalComplexity
 import CslibFrontier.Foundations.Data.Matrix.Permanent
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.HessianPermanent
@@ -29,6 +30,7 @@ value `2`.
 namespace CslibFrontierTests.ArithmeticDeterminantalComplexity
 
 open Cslib.Circuits.Arithmetic MvPolynomial
+open Cslib.ForMathlib.Matrix (grenetMatrix permanent_eq_det_grenetMatrix)
 
 /-- The empty matrix has determinant `1`: the constant `1` has a representation of size `0`. -/
 example : HasDeterminantalRepresentation (1 : MvPolynomial (Fin 2) ℚ) 0 :=
@@ -76,6 +78,23 @@ example : (3 : ℕ∞) ^ 2 ≤ 2 * determinantalComplexity (genericMatrix (ZMod 
 example : (2 : ℕ∞) ^ 2 ≤ 2 * determinantalComplexity (genericMatrix (ZMod 2) 2).permanent :=
   sq_le_two_mul_determinantalComplexity_permanent (by decide)
 
+instance : Fact (Nat.Prime 3) := ⟨Nat.prime_three⟩
+
+/-- Over `ZMod 3` at `n = 4`, both `(4 - 1)! = 0` and `(4 : ZMod 3) - 1 = 0` hold (outside the
+Mignon–Ressayre factorial regime and inside Case 2 of `CaiChenLi.lean`), while `(2 : ZMod 3) ≠ 0`
+gives `8 ≤ dc(perm₄)`. -/
+example : (2 : ZMod 3) ≠ 0 ∧ (((4 - 1).factorial : ℕ) : ZMod 3) = 0 ∧
+    ((4 : ZMod 3) - 1) = 0 ∧
+    8 ≤ determinantalComplexity (genericMatrix (ZMod 3) 4).permanent := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  have h := sq_le_two_mul_determinantalComplexity_permanent_of_two_ne_zero (K := ZMod 3)
+    (by decide) 4
+  refine le_determinantalComplexity_iff.2 fun m hm => ?_
+  have hm' : (4 : ℕ∞) ^ 2 ≤ 2 * (m : ℕ∞) :=
+    h.trans (mul_le_mul_right (determinantalComplexity_le hm) 2)
+  have hm_nat : 4 ^ 2 ≤ 2 * m := by exact_mod_cast hm'
+  exact_mod_cast (show 8 ≤ m by omega)
+
 /-! ### The Mignon–Ressayre point at `n = 3` -/
 
 example : Matrix.mignonRessayrePoint (K := ℚ) (0 : Fin 3) (0, 0) = -2 := by
@@ -111,14 +130,14 @@ Here `(3 - 1)! = 2 = 0`, so the hypothesis `(n - 1)! ≠ 0` cannot be dropped. -
 example : HasDeterminantalRepresentation (genericMatrix (ZMod 2) 3).permanent 3 ∧
     ¬ 3 ^ 2 ≤ 2 * 3 ∧ (((3 - 1).factorial : ℕ) : ZMod 2) = 0 :=
   ⟨by
-    rw [← Matrix.det_eq_permanent_of_charTwo]
+    rw [← Cslib.ForMathlib.Matrix.det_eq_permanent_of_charTwo]
     exact hasDeterminantalRepresentation_det 3, by omega, by decide⟩
 
 /-! ### Grenet's upper bound -/
 
 /-- The determinant of Grenet's `3 × 3` matrix of a `2 × 2` integer matrix is its permanent. -/
-example : (!![1, 2; 3, 4] : Matrix (Fin 2) (Fin 2) ℤ).grenetMatrix.det = 10 := by
-  rw [← Matrix.permanent_eq_det_grenetMatrix, Matrix.permanent_succ_row_zero, Fin.sum_univ_two,
+example : (grenetMatrix (!![1, 2; 3, 4] : Matrix (Fin 2) (Fin 2) ℤ)).det = 10 := by
+  rw [← permanent_eq_det_grenetMatrix, Matrix.permanent_succ_row_zero, Fin.sum_univ_two,
     Matrix.permanent_succ_row_zero, Matrix.permanent_succ_row_zero, Fin.sum_univ_one,
     Fin.sum_univ_one]
   simp [Matrix.permanent, Fin.succAbove]

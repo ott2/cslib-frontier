@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Languages.Code.Hierarchy
 public import CslibFrontier.Computability.Languages.Code.KraftMaximal
+public import Mathlib.Data.List.TFAE
 
 /-!
 # Maximal bifix codes
@@ -70,6 +71,26 @@ nonempty word outside `C` can be added while preserving both prefix- and suffix-
 @[expose] def IsMaximalBifixCode (C : Set (List α)) : Prop :=
   IsBiprefix C ∧ [] ∉ C ∧ ∀ w ∉ C, w ≠ [] → ¬IsBiprefix (insert w C)
 
+private theorem reverse_insert' (w : List α) (K : _root_.Language α) :
+    _root_.Language.reverse (insert w K) = insert w.reverse K.reverse :=
+  Set.ext fun _ => Set.mem_insert_iff.trans (or_congr_left List.reverse_eq_iff)
+
+/-- Maximal suffix codes are dual to maximal prefix codes under language reversal. -/
+theorem isMaximalSuffixCode_iff_isMaximalPrefixCode_reverse (C : _root_.Language α) :
+    IsMaximalSuffixCode C ↔ IsMaximalPrefixCode C.reverse := by
+  have hmem (w : List α) : w.reverse ∈ C.reverse ↔ w ∈ C := by
+    rw [_root_.Language.mem_reverse, List.reverse_reverse]
+  have hsf (w : List α) : IsSuffixFree (insert w C) ↔ IsPrefixFree (insert w.reverse C.reverse) :=
+    (isSuffixFree_iff_isPrefixFree_reverse _).trans (Iff.of_eq (congrArg _ (reverse_insert' w C)))
+  refine ⟨fun ⟨hs, h0, hmax⟩ => ⟨(isSuffixFree_iff_isPrefixFree_reverse C).mp hs,
+    fun h => h0 (_root_.Language.mem_reverse.mp h), fun w hw hw0 hpf => ?_⟩,
+    fun ⟨hp, h0, hmax⟩ => ⟨(isSuffixFree_iff_isPrefixFree_reverse C).mpr hp,
+    fun h => h0 ((hmem []).mpr h), fun w hw hw0 hs => hmax w.reverse (mt (hmem w).mp hw)
+      (by simpa using hw0) ((hsf w).mp hs)⟩⟩
+  refine hmax w.reverse (fun h => hw ?_) (by simpa using hw0) ((hsf _).mpr ?_)
+  · exact _root_.Language.mem_reverse.mpr h
+  · simpa using hpf
+
 /-- **[JurgensenKonstantinidis1997, Lemma 10.1]** A bifix code which is a maximal prefix code
 is a maximal bifix code. -/
 theorem IsMaximalPrefixCode.isMaximalBifixCode {C : Set (List α)} (h : IsMaximalPrefixCode C)
@@ -104,13 +125,11 @@ private theorem isPrefixFree_insert_append {C : Set (List α)} {u : List α} (v 
 
 private theorem isSuffixFree_insert_append {C : Set (List α)} {v : List α} (u : List α)
     (hv : IsSuffixFree (insert v C)) (hvC : v ∉ C) : IsSuffixFree (insert (u ++ v) C) := by
-  have hrev (w : List α) : _root_.Language.reverse (insert w C) =
-      insert w.reverse (_root_.Language.reverse C) :=
-    Set.ext fun _ => Set.mem_insert_iff.trans (or_congr_left List.reverse_eq_iff)
   refine (isSuffixFree_iff_isPrefixFree_reverse (insert (u ++ v) C)).mpr ?_
-  rw [hrev, List.reverse_append]
+  rw [show _root_.Language.reverse (insert (u ++ v) C) = _ from reverse_insert' (u ++ v) C,
+    List.reverse_append]
   exact isPrefixFree_insert_append u.reverse
-    (hrev v ▸ (isSuffixFree_iff_isPrefixFree_reverse (insert v C)).mp hv)
+    (reverse_insert' v C ▸ (isSuffixFree_iff_isPrefixFree_reverse (insert v C)).mp hv)
     (fun h => hvC (List.reverse_reverse v ▸ h))
 
 /-- **[JurgensenKonstantinidis1997, Theorem 10.3(j)]** A maximal bifix code is a maximal prefix
@@ -125,5 +144,50 @@ theorem IsMaximalBifixCode.isMaximalPrefixCode_or_isMaximalSuffixCode {C : Set (
   refine hmax (u ++ v) (fun huv => huC ?_) (by simp [hu0])
     ⟨isPrefixFree_insert_append v hu huC, isSuffixFree_insert_append u hv hvC⟩
   rwa [hu u (Or.inl rfl) (u ++ v) (Or.inr huv) (List.prefix_append u v)]
+
+/-- **[JurgensenKonstantinidis1997, Lemma 10.1]** A suffix code which is a maximal code is a
+maximal suffix code. -/
+theorem IsMaximalCode.isMaximalSuffixCode_of_isSuffixFree {C : Set (List α)}
+    (h : IsMaximalCode C) (hs : IsSuffixFree C) : IsMaximalSuffixCode C :=
+  ⟨hs, h.1.epsilon_notMem, fun w hw hw0 hsf =>
+    h.2 w hw (hsf.isUniquelyDecodable (by
+      rintro (h0 | h0)
+      exacts [hw0 h0.symm, h.1.epsilon_notMem h0]))⟩
+
+/-- A finite maximal suffix code is a maximal code: its reversal is a finite maximal prefix
+code. -/
+private theorem IsMaximalSuffixCode.isMaximalCode_of_finset {S : Finset (List α)}
+    (h : IsMaximalSuffixCode (S : Set (List α))) : IsMaximalCode (S : Set (List α)) := by
+  classical
+  have hrev : ((S.image List.reverse : Finset (List α)) : Set (List α)) =
+      _root_.Language.reverse (S : Set (List α)) := by
+    ext w
+    rw [Finset.coe_image, Set.mem_image]
+    exact ⟨fun ⟨x, hx, hxw⟩ =>
+      _root_.Language.mem_reverse.mpr (by rwa [← hxw, List.reverse_reverse]),
+      fun hw => ⟨w.reverse, _root_.Language.mem_reverse.mp hw, List.reverse_reverse w⟩⟩
+  have hp := (isMaximalPrefixCode_iff_isPrefixFree_and_isMaximalCode.mp
+    (hrev ▸ (isMaximalSuffixCode_iff_isMaximalPrefixCode_reverse _).mp h)).2
+  rw [hrev] at hp
+  refine ⟨(isUniquelyDecodable_reverse_iff _).mp hp.1, fun w hw hins => hp.2 w.reverse
+    (fun h' => hw (List.reverse_reverse w ▸ _root_.Language.mem_reverse.mp h')) ?_⟩
+  exact reverse_insert' w (S : Set (List α)) ▸ hins.reverse
+
+/-- **[JurgensenKonstantinidis1997, Theorem 10.1(d)]** for finite languages, over any alphabet:
+for a finite language `S`, the following are equivalent: (d1) `S` is a maximal bifix code;
+(d2) `S` is a bifix code and a maximal code; (d3) `S` is a maximal prefix code and a maximal
+suffix code. (The source states this for thin languages over an alphabet with at least two
+letters.) -/
+theorem tfae_isMaximalBifixCode (S : Finset (List α)) :
+    List.TFAE [IsMaximalBifixCode (S : Set (List α)),
+      IsBiprefix (S : Set (List α)) ∧ IsMaximalCode (S : Set (List α)),
+      IsMaximalPrefixCode (S : Set (List α)) ∧ IsMaximalSuffixCode (S : Set (List α))] := by
+  tfae_have 1 → 2 := fun h => ⟨h.1, h.isMaximalPrefixCode_or_isMaximalSuffixCode.elim
+    (fun hp => (isMaximalPrefixCode_iff_isPrefixFree_and_isMaximalCode.mp hp).2)
+    IsMaximalSuffixCode.isMaximalCode_of_finset⟩
+  tfae_have 2 → 3 := fun ⟨hb, h⟩ => ⟨h.isMaximalPrefixCode_of_isPrefixFree hb.1,
+    h.isMaximalSuffixCode_of_isSuffixFree hb.2⟩
+  tfae_have 3 → 1 := fun ⟨hp, hs⟩ => hp.isMaximalBifixCode hs.1
+  tfae_finish
 
 end Cslib.Language

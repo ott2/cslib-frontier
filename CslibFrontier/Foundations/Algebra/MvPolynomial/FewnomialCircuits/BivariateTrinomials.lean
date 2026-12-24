@@ -28,17 +28,17 @@ exponents.
 
 ## Main definitions
 
-* `MvPolynomial.bivariateTrinomialEval`: evaluation of a bivariate real-exponent trinomial on
-  `ℝ_{>0}^2`.
-* `MvPolynomial.bivariateTrinomialJacDet`: formal Jacobian determinant of a pair of bivariate
-  real-exponent trinomials on `ℝ_{>0}^2`.
-* `MvPolynomial.bivariateTrinomialNondegPosZeros`: set of strictly positive Jacobian-nondegenerate
-  common zeros of a pair of bivariate real-exponent trinomials.
+* `Cslib.ForMathlib.MvPolynomial.bivariateTrinomialEval`: evaluation of a bivariate real-exponent
+  trinomial on `ℝ_{>0}^2`.
+* `Cslib.ForMathlib.MvPolynomial.bivariateTrinomialJacDet`: formal Jacobian determinant of a pair
+  of bivariate real-exponent trinomials on `ℝ_{>0}^2`.
+* `Cslib.ForMathlib.MvPolynomial.bivariateTrinomialNondegPosZeros`: set of strictly positive
+  Jacobian-nondegenerate common zeros of a pair of bivariate real-exponent trinomials.
 
 ## Main results
 
-* `MvPolynomial.ncard_nondegPosZeros_bivariateTrinomials_le`: sharp `≤ 5` nondegenerate positive
-  zero bound for bivariate real-exponent trinomial systems in `ℝ_{>0}^2`.
+* `Cslib.ForMathlib.MvPolynomial.ncard_nondegPosZeros_bivariateTrinomials_le`: sharp `≤ 5`
+  nondegenerate positive zero bound for bivariate real-exponent trinomial systems in `ℝ_{>0}^2`.
 
 ## Implementation notes
 
@@ -58,13 +58,13 @@ active monomial of the first equation to index `0`:
 
 ## References
 
-* T.-Y. Li, J. M. Rojas, and X. Wang, *Discrete Comput. Geom.* 2003
-  [exact locator not verified offline].
+* T.-Y. Li, J. M. Rojas, and X. Wang, *Discrete Comput. Geom.* 30 (2003), 379-414
+  (arXiv:math/0212178, Theorem 1 p. 2, Lemma 2 p. 11, pp. 13-16).
 -/
 
 public section
 
-namespace MvPolynomial
+namespace Cslib.ForMathlib.MvPolynomial
 
 open Finset
 open scoped BigOperators
@@ -915,8 +915,8 @@ private lemma ncard_logZeros_case2_le
 
 /-- Sharp `≤ 5` bivariate real-exponent trinomial theorem in `ℝ_{>0}^2`: any two real-exponent
 trinomials in two positive variables have at most `5` Jacobian-nondegenerate common zeros in
-`ℝ_{>0}^2`, independent of all exponents (after Li–Rojas–Wang, *Discrete Comput. Geom.* 2003
-[exact locator not verified offline]). -/
+`ℝ_{>0}^2`, independent of all exponents (after Li–Rojas–Wang, *Discrete Comput. Geom.* 30 (2003),
+379-414; arXiv:math/0212178, Theorem 1 p. 2, Lemma 2 p. 11, pp. 13-16). -/
 theorem ncard_nondegPosZeros_bivariateTrinomials_le :
     (bivariateTrinomialNondegPosZeros c₀ a₀ b₀ c₁ a₁ b₁).Finite ∧
       (bivariateTrinomialNondegPosZeros c₀ a₀ b₀ c₁ a₁ b₁).ncard ≤ 5 := by
@@ -993,6 +993,6 @@ theorem ncard_nondegPosZeros_bivariateTrinomials_le :
 
 end BivariateCases
 
-end MvPolynomial
+end Cslib.ForMathlib.MvPolynomial
 
 end

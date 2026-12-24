@@ -96,7 +96,7 @@ private theorem c1_sendChal2_real_eq {cap : ℕ → ℕ} {κ mId j : ℕ} {C : F
   have hs : C1SessInv (cap κ) κ sS sF mId := hInv.sess mId
   obtain ⟨_, hrbS, hmRS, hmUS⟩ := hs.otDataImp j hodS
   obtain ⟨_, _, hRS⟩ := hs.rBitImp hrbS
-  erw [closeEval_real_outer]
+  refine (closeEval_real_outer cap κ C _ _).trans ?_
   simp only [hComMulNetHandle, hComMulNetP0, mkRealState, h0, h1, ↓reduceIte, mkP0,
     hm, hj, habF, decide_true, Bool.not_false, Bool.and_self, hc2N, Option.isSome_map, hodS]
   rw [realOuterEval_bind_of_pure (runFrom_eager_qHComAnd h0 _ _)]
@@ -106,31 +106,18 @@ private theorem c1_sendChal2_real_eq {cap : ℕ → ℕ} {κ mId j : ℕ} {C : F
   simp only [splitHCom_pollCommits_aux _ 0 _ _ (fun t _ => c_le_slotRecvV _ _ _ _ t)]
   split_ifs
   · rw [realOuterEval_sample_bind, eval_uniformBits]
-    congr 1
-    funext es
+    refine congrArg (PMF.bind _) (funext fun es => ?_)
     rw [realOuterEval_bind_of_pure (runFrom_eager_openCheckPair h0 _ _ _ _ _), realOuterEval_pure]
-    dsimp only [c1Chal2NextState]
-    let ys : List Bool := List.ofFn fun t : Fin (mulCheckReps κ) =>
-      c1EffMR (cap κ) κ sS sF ω mId j (mulCheckReps κ + t.val) ^^
-        (es.getD t.val false && c1EffR (cap κ) κ sS sF ω mId)
-    let as : List Bool := List.ofFn fun t : Fin (mulCheckReps κ) =>
-      c1EffMU (cap κ) κ sS sF ω mId j (mulCheckReps κ + t.val + 1) ^^
-        (es.getD t.val false && c1EffU0 (cap κ) κ sS sF ω mId j)
-    have hmatch := c1_eff_chal_match (sS := sS)
-      (sS' := c1Chal2NextState (cap κ) κ mId j sS es ys as)
-      true hm hj sF es ys as ω rfl rfl rfl rfl rfl
-      (fun t ht => by simp only [ys, List.getD_ofFn_eq_dite, ht, ↓reduceDIte, ↓reduceIte])
-      (fun t ht => by simp only [as, List.getD_ofFn_eq_dite, ht, ↓reduceDIte, ↓reduceIte])
-    dsimp only [c1Chal2NextState, ys, as] at hmatch
-    rw [c1_openCheckPair_splitHCom h0 hj sS.hcom sF.hcomAnd (c1Eff (cap κ) κ sS sF ω)
-      (mulCheckReps κ + ·) (fun t ht => by omega) (linY2 (cap κ) κ mId j) (linA2 (cap κ) κ mId j)
-      es ys as hRS hmRS hmUS (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun t ht => by
-        simp only [ys, List.getD_ofFn_eq_dite, ht, ↓reduceDIte]
-        rfl)
-      (fun t ht => by
-        simp only [as, List.getD_ofFn_eq_dite, ht, ↓reduceDIte]
-        rfl), ← hmatch]
+    obtain ⟨hopen, hmatch⟩ := c1_openCheckPair_chal_eq true h0 hm hj
+      (sS' := c1Chal2NextState (cap κ) κ mId j sS es _ _) sF es ω hRS hmRS hmUS
+      rfl rfl rfl rfl rfl
+    simp only [↓reduceIte] at hopen hmatch
+    refine congrArg PMF.pure (Prod.ext rfl (Prod.ext ?_ (Prod.ext hopen ?_)))
+    · exact congrArg (fun ef => (⟨{ mkP0 κ sS.hyb.p0 sF ef with
+        chal2 := Function.update sS.hyb.p0.chal2 mId
+          (Function.update (sS.hyb.p0.chal2 mId) j (some es)) },
+        sS.hyb.p1⟩ : HComMulHybridState)) hmatch.symm
+    · exact congrArg (splitOT κ C sS.ot) hmatch.symm
   · exact realOuterEval_pure _ _ _
 
 private theorem c1_sendChal2_inv {c κ mId j : ℕ} {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C)
@@ -150,28 +137,21 @@ private theorem c1_sendChal2_inv {c κ mId j : ℕ} {C : Finset (Fin 2)} (h0 : (
       { chal2 := Function.update_of_ne hmm _ _, cd2 := Function.update_of_ne hmm _ _ })
     (fun hb1 hfr => { hfr with
       chal2Eq := fun k => by
-        simp only [c1Chal2NextState, Function.update_self]
         by_cases hkj : k = j
-        · simp [hkj]
-        · simpa [Function.update_of_ne hkj] using hs.chal2Eq k
+        · simp [c1Chal2NextState, hkj]
+        · simpa [c1Chal2NextState, Function.update_of_ne hkj] using hs.chal2Eq k
       chal2Imp := fun k e' y' a' hc => by
         simp only [c1Chal2NextState, Function.update_self] at hc
         by_cases hkj : k = j
         · subst hkj
-          simp only [Function.update_self, Option.some.injEq, Prod.mk.injEq] at hc
-          rcases hc with ⟨rfl, rfl, rfl⟩
-          refine ⟨hodS, hb1 ▸ hbC, fun t ht => hb1 ▸ hbV t ht, hcons, ?_⟩
-          dsimp only [c1Chal2Good, c1BitC, c1BitV]
-          rw [hb1]
-          exact hgood
-        · rw [Function.update_of_ne hkj] at hc
-          exact hfr.chal2Imp k e' y' a' hc
-      sessOkImp := fun k hk => by
-        obtain ⟨hcd, hrest⟩ := hfr.sessOkImp k hk
-        exact ⟨by
-            simp only [c1Chal2NextState, Function.update_self]
-            by_cases hkj : k = j <;> simp [hkj, hcd],
-          hrest⟩ })
+          rcases (by simpa using hc : es = e' ∧ ys = y' ∧ as = a') with ⟨rfl, rfl, rfl⟩
+          exact ⟨hodS, hb1 ▸ hbC, fun t ht => hb1 ▸ hbV t ht, hcons, by
+            dsimp only [c1Chal2Good, c1OTDeliv, c1Chal2NextState, c1BitC, c1BitV] at hb1 hgood ⊢
+            simpa only [hb1] using hgood⟩
+        · exact hfr.chal2Imp k e' y' a' (by simpa [Function.update_of_ne hkj] using hc)
+      sessOkImp := fun k hk =>
+        let ⟨hcd, hrest⟩ := hfr.sessOkImp k hk
+        ⟨by by_cases hkj : k = j <;> simp [c1Chal2NextState, hkj, hcd], hrest⟩ })
 
 private theorem c1_sendChal2_deliv_bound {c κ mId j : ℕ} {sS : HComMulSimState}
     {c' : Bool} {vs : List Bool} {δ ε : ℝ≥0∞}
@@ -226,109 +206,80 @@ private theorem c1_sendChal2_active {cap : ℕ → ℕ} {κ : ℕ} {C : Finset (
   let K := mulCheckReps κ
   have hcd2N : sS.chal2Data mId j = none :=
     Option.map_eq_none_iff.mp (((hInv.sess mId).chal2Eq j).symm.trans hc2N)
-  have hbC : ((sS.hcom.hcom.bank 1).bits (slotChoiceC (cap κ) κ mId j)).isSome = true :=
-    hInv.hcom.comDelivS 1 _
-      (queryCommit_eq_committed_imp (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hok).1))
-  have hbV : ∀ t < mulOTLen κ,
-      ((sS.hcom.hcom.bank 1).bits (slotRecvV (cap κ) κ mId j t)).isSome = true := fun t ht =>
-    hInv.hcom.comDelivS 1 _ (queryCommit_eq_committed_imp
+  have hbC := hInv.hcom.comDelivS 1 _
+    (queryCommit_eq_committed_imp (beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hok).1))
+  have hbV t (ht : t < mulOTLen κ) := hInv.hcom.comDelivS 1 _
+    (queryCommit_eq_committed_imp
       ((pollCommitsPure_eq_true_iff _ _ _ _).mp (Bool.and_eq_true _ _ |>.mp hok).2 t ht))
   let mkS := c1Chal2NextState (cap κ) κ mId j sS
-  let ysOf : List Bool → C1CoinSpace (cap κ) κ → List Bool := fun es ω =>
-    List.ofFn fun t : Fin K => c1EffMR (cap κ) κ sS sF ω mId j (K + t.val) ^^
-      (es.getD t.val false && c1EffR (cap κ) κ sS sF ω mId)
-  let asOf : List Bool → C1CoinSpace (cap κ) κ → List Bool := fun es ω =>
-    List.ofFn fun t : Fin K => c1EffMU (cap κ) κ sS sF ω mId j (K + t.val + 1) ^^
-      (es.getD t.val false && c1EffU0 (cap κ) κ sS sF ω mId j)
-  have hindep := fun es ys as ω x => by
-    simpa only [↓reduceIte] using c1_eff_set_chal_eq true hm hj (mkS es ys as) sF
-      (by simp [mkS, c1Chal2NextState]) ω x
-  have hbud := fun es ys as =>
+  have hindep es ys as ω x :=
+    c1_eff_set_chal_eq true hm hj (mkS es ys as) sF (by simp [mkS, c1Chal2NextState]) ω x
+  simp only [↓reduceIte] at hindep
+  have hbud es ys as :=
     c1Budget_chal2_drop (s := (sS, sF)) (s' := (mkS es ys as, sF)) hm hj es hc2N rfl
   let δ := c1Budget (cap κ) κ (mkS [] [] [], sF)
-  have hbudEq : ∀ es ys as, c1Budget (cap κ) κ (mkS es ys as, sF) = δ := fun es ys as =>
+  have hbudEq es ys as : c1Budget (cap κ) κ (mkS es ys as, sF) = δ :=
     (ENNReal.add_right_inj (by simp)).mp ((hbud es ys as).trans (hbud [] [] []).symm)
   have hbudDrop : (2 : ℝ≥0∞)⁻¹ ^ K + δ ≤ c1Budget (cap κ) κ (sS, sF) := (hbud [] [] []).le
   intro k₁ k₂ hIH
-  let G : List Bool → List Bool → List Bool → C1CoinSpace (cap κ) κ → PMF Bool :=
-    fun es ys as ω => k₁ (.inr (.inl (.challenge (some es))),
+  let G (es ys as : List Bool) (ω : C1CoinSpace (cap κ) κ) : PMF Bool :=
+    k₁ (.inr (.inl (.challenge (some es))),
       mkRealState (cap κ) κ C (mkS es ys as) sF (c1Eff (cap κ) κ (mkS es ys as) sF ω))
-  have hGR : ∀ es ys as ω x, G es ys as ((c1LensR2 (cap κ) κ ⟨mId, hm⟩ ⟨j, hj⟩).set ω x) =
-      G es ys as ω := fun es ys as ω x => by simp only [G, (hindep es ys as ω x).1]
-  have hGU : ∀ es ys as ω x, G es ys as ((c1LensU2 (cap κ) κ ⟨mId, hm⟩ ⟨j, hj⟩).set ω x) =
-      G es ys as ω := fun es ys as ω x => by simp only [G, (hindep es ys as ω x).2]
-  have hKBind : ∀ es ys as, (PMF.uniformOfFintype (C1CoinSpace (cap κ) κ)).bind (G es ys as) =
+  have hGR es ys as ω x : G es ys as ((c1LensR2 (cap κ) κ ⟨mId, hm⟩ ⟨j, hj⟩).set ω x) =
+      G es ys as ω := by simp only [G, (hindep es ys as ω x).1]
+  have hGU es ys as ω x : G es ys as ((c1LensU2 (cap κ) κ ⟨mId, hm⟩ ⟨j, hj⟩).set ω x) =
+      G es ys as ω := by simp only [G, (hindep es ys as ω x).2]
+  have hKBind es ys as : (PMF.uniformOfFintype (C1CoinSpace (cap κ) κ)).bind (G es ys as) =
       (c1Kernel (cap κ) κ C (mkS es ys as, sF)).bind fun t =>
-        k₁ (.inr (.inl (.challenge (some es))), t) := fun es ys as => by
+        k₁ (.inr (.inl (.challenge (some es))), t) := by
     simp only [G, c1Kernel, mkKernel, pmf_norm]
-  have hreal : (c1Kernel (cap κ) κ C (sS, sF)).bind (fun t =>
-      (Machine.closeEval (((hComMulRealEager cap κ C).handle
-        (.inr (.inr (.outer (.sendChal2 mId j))))).run t)).bind k₁) =
-      (uniformList K).bind fun es => (PMF.uniformOfFintype (C1CoinSpace (cap κ) κ)).bind
-        fun ω => G es (ysOf es ω) (asOf es ω) ω := by
-    dsimp only [c1Kernel, mkKernel, G]
-    erw [PMF.bind_map]
-    simp only [Function.comp_def]
-    conv_lhs =>
-      enter [2, ω]
-      erw [c1_sendChal2_real_eq h0 h1 hInv hm hj habF hc2N hodS ω]
-      simp only [hok, ↓reduceIte]
-      erw [PMF.bind_bind (uniformList K)]
-      enter [2, es]
-      erw [PMF.pure_bind]
-    rw [PMF.bind_comm]
-  have hsim : (Machine.closeEval (((execMachine (fHComMul cap).toProtocol
-        (hComMulSim cap) κ C).handle (.inr (.inr (.outer (.sendChal2 mId j))))).run
-      (sS, sF))).bind k₂ =
-      (uniformList K).bind fun es => (simEval cap κ C simOutTag (do
-        let ys ← ProbOracleComp.sample (uniformBits K)
-        let as ← sampleOrDeriveA K K C (sS.ot ⟨sp, mId, j⟩) es ys
-        pure (.challenge (some es), mkS es ys as)) sF).bind k₂ := by
-    erw [closeEval_sim_outer cap κ C _ sS sF (prog := hComMulSimNetP0 (cap κ) κ C _ sS) rfl]
+  dsimp only [G, mkS] at hKBind
+  refine (congrArg (CloseTo _ · _) (congrArg (PMF.bind · k₂)
+    (closeEval_sim_outer cap κ C _ sS sF (prog := hComMulSimNetP0 (cap κ) κ C _ sS) rfl))).mpr ?_
+  conv =>
+    arg 2
     simp only [hComMulSimNetP0, h0, hm, hj, habF, decide_true, Bool.not_false, Bool.and_self,
-      ↓reduceIte, hc2N, hodS, hreqS, hok, K]
-    rw [simEval_sample_bind simOutTag, eval_uniformBits]
-    erw [PMF.bind_bind (uniformList K)]
-    rfl
-  erw [hreal, hsim]
+      hc2N, hodS, hreqS, hok, ↓reduceIte]
+    rw [simEval_sample_bind, eval_uniformBits, PMF.bind_bind]
+  conv =>
+    arg 1
+    dsimp only [c1Kernel, mkKernel]
+    rw [PMF.bind_map]
+    simp only [Function.comp_def, c1_sendChal2_real_eq h0 h1 hInv hm hj habF hc2N hodS,
+      hok, ↓reduceIte]
+    dsimp only [hComMulRealEager, corruptRouter, pkgMultiHybridWrap, Machine.comp,
+      hComMulHybrid, eagerMulSubRouter]
+    simp only [PMF.bind_bind, PMF.pure_bind]
+    rw [PMF.bind_comm]
   cases hdel : (sS.ot ⟨sp, mId, j⟩).ot.delivered
   · have hdelN : c1OTDeliv sS mId j = none := by simp [c1OTDeliv, hreqS, hdel]
-    conv =>
-      enter [1, 2, es]
-      erw [c1_chal_expose_undeliv true hm hj sS sF es hcd2N hdelN (G es) (hGR es) (hGU es)]
-      simp only [hKBind]
-    conv =>
-      enter [2, 2, es]
-      rw [c1_simEval_sampleOrDeriveA_undeliv K _ hdel es]
-      simp only [simEval_pure, PMF.bind_bind, PMF.pure_bind]
+    have hexp es := c1_chal_expose_undeliv true hm hj sS sF es hcd2N hdelN (G es) (hGR es) (hGU es)
+    simp only [↓reduceIte, G, mkS] at hexp
+    simp_rw [hexp, hKBind, c1_simEval_sampleOrDeriveA_undeliv (mulCheckReps κ) _ hdel,
+      simEval_pure, PMF.bind_bind, PMF.pure_bind]
     peel_binds es ys
-    let badA : List Bool := List.ofFn fun t : Fin K =>
-      ((c1BitV (cap κ) κ sS.hcom mId j (K + t.val + 1) ^^
-          (es.getD t.val false && c1BitV (cap κ) κ sS.hcom mId j 0)) ^^
-        (ys.getD t.val false && c1BitC (cap κ) κ sS.hcom mId j))
-    refine closeTo_bind_uniformList_singleton badA hbudDrop fun as has hne => ?_
+    refine closeTo_bind_uniformList_singleton (List.ofFn fun t : Fin K =>
+        ((c1BitV (cap κ) κ sS.hcom mId j (K + t.val + 1) ^^
+            (es.getD t.val false && c1BitV (cap κ) κ sS.hcom mId j 0)) ^^
+          (ys.getD t.val false && c1BitC (cap κ) κ sS.hcom mId j)))
+      hbudDrop fun as has hne => ?_
     obtain ⟨t, ht, hne'⟩ := c1_exists_ne_of_ne_ofFn has hne
     exact (hIH _ _ (c1_sendChal2_inv h0 hInv hodS hbC hbV es ys as
-      (fun _ _ hd => nomatch hdelN.symm.trans hd) (Or.inl ⟨t, ht, hne'⟩))).mono
-      (hbudEq es ys as).le
+      (fun _ _ hd => nomatch hdelN.symm.trans hd) (Or.inl ⟨t, ht, hne'⟩))).mono (hbudEq es ys as).le
   · obtain ⟨habOT, hrcS, msgs, hmsgs, _, _⟩ := hInv.ot.delivImp ⟨sp, mId, j⟩ hdel
     dsimp only at habOT hrcS hmsgs
     rcases Option.isSome_iff_exists.mp hrcS with ⟨c', hrc⟩
     let vs := msgs.select c'
-    let derA : List Bool → List Bool → List Bool := fun es ys =>
-      List.ofFn fun t : Fin K =>
-        ((vs.getD (K + t.val + 1) false ^^ (es.getD t.val false && vs.getD 0 false)) ^^
-          (ys.getD t.val false && c'))
+    let derA (es ys : List Bool) := List.ofFn fun t : Fin K =>
+      ((vs.getD (K + t.val + 1) false ^^ (es.getD t.val false && vs.getD 0 false)) ^^
+        (ys.getD t.val false && c'))
     have hdelS : c1OTDeliv sS mId j = some (c', vs) := by
       simp [c1OTDeliv, hreqS, hdel, hrc, hmsgs, vs]
-    conv =>
-      enter [1, 2, es]
-      erw [c1_chal_expose_deliv true hm hj sS sF es hcd2N hdelS (G es) (hGR es)]
-      simp only [hKBind, ↓reduceIte]
-    conv =>
-      enter [2, 2, es]
-      rw [c1_simEval_sampleOrDeriveA_deliv h1 K _ hdel habOT hrc hmsgs es]
-      simp only [simEval_pure, PMF.bind_bind, PMF.pure_bind]
+    have hexp es := c1_chal_expose_deliv true hm hj sS sF es hcd2N hdelS (G es) (hGR es)
+    simp only [↓reduceIte, G, mkS] at hexp
+    simp_rw [hexp, hKBind,
+      c1_simEval_sampleOrDeriveA_deliv h1 (mulCheckReps κ) _ hdel habOT hrc hmsgs,
+      simEval_pure, PMF.bind_bind, PMF.pure_bind]
     exact c1_sendChal2_deliv_bound hdelS hbudDrop fun es ys hgood =>
       (hIH _ _ (c1_sendChal2_inv h0 hInv hodS hbC hbV es ys (derA es ys)
         (fun _ _ hd t ht => by

@@ -31,6 +31,7 @@ namespace Cslib.LogSpaceDerandomization.HierarchyParams.H4RankEnvironment
 open Matrix
 
 open Finset Cslib Cslib.Probability Cslib.LogSpaceEstimation NormalizedMoments
+open Cslib.ForMathlib.Finset (abs_sum_pow_four_le)
 open scoped BigOperators
 
 variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
@@ -253,7 +254,7 @@ private theorem vertexNormPow_tableVec_le {F : RowFrame P 3} {D : ZMod P} {l : �
             · exact mem_union_left _ (mem_filter.2 ⟨hz₁, h0⟩)
           change |∑ z ∈ S, d z| ^ 4 ≤ ((2 * HP.K : ℕ) : ℝ) ^ 3 * ∑ z ∈ S, d z ^ 4
           rw [← sum_filter_ne_zero S]
-          refine (Finset.abs_sum_pow_four_le _ d hcard).trans ?_
+          refine (abs_sum_pow_four_le _ d hcard).trans ?_
           simp only [d, abs_abs]
           refine mul_le_mul_of_nonneg_left ?_ (by positivity)
           exact sum_le_sum_of_subset_of_nonneg (filter_subset _ _) fun _ _ _ => by positivity
@@ -346,7 +347,7 @@ private theorem rank_reward (hk : v.kind = .reward) (hl : v.stage = l + 1) (i : 
   have hl' : v.stage - 1 = l := by omega
   have h : stageLag HP.k * (l + 1) = stageLag HP.k * l + stageLag HP.k := Nat.mul_succ _ _
   refine ⟨?_, ?_, ?_, fun i' hi' => ?_⟩ <;>
-    simp only [RowTask.rank, VecTask.rank, VecTask.corr, VecTask.same, VecTask.next,
+    simp only [RowTask.rank, VecTask.rank, VecKind.rank, VecTask.corr, VecTask.same, VecTask.next,
       sourceDetector, RowKind.depth, hk, hl, Nat.add_sub_cancel, h, Bool.false_eq_true,
       ↓reduceIte] <;> unfold stageLag <;> omega
 

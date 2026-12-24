@@ -27,6 +27,7 @@ time-zero center, and its Laurent branch feeds the polynomial-branch count.
 
 ## Main definitions
 
+* `SignedColumnDisagreement` fixes the power and index before quantifying over wirings.
 * `HasSignedBinaryColumn`: there are a bounded Frobenius power and a distinguished processor
   column such that every signed word wiring disagrees with the binary-guess column somewhere.
 
@@ -45,10 +46,36 @@ public section
 
 namespace Cslib.Circuits.Arithmetic.ParseTable
 
-open CartierRow MvPolynomial IsLocalRing Turing.MultiTapeTM.Universal.Signed
+open CartierRow MvPolynomial Cslib.ForMathlib.MvPolynomial IsLocalRing
+  Turing.MultiTapeTM.Universal.Signed
+open Cslib.ForMathlib.IsIntegrallyClosed (exists_finiteField_lift)
+open Cslib.ForMathlib.AlgHom (finrank_le_parameterDegree)
+open Cslib.ForMathlib.ValuationSubring (exists_discrete_at_coordinate_values)
 open scoped LaurentSeries
 
 variable {Q β : Type*} [Fintype Q] {n s h b : ℕ}
+
+/-- At this Frobenius power and distinguished index, every signed word wiring
+disagrees with the binary processor column at some index. -/
+abbrev SignedColumnDisagreement.{v} (Q : Type*) [Fintype Q]
+    {k : Type*} [Field k] [Finite k] {p : ℕ} [Fact p.Prime] [CharP k p] [Algebra (ZMod p) k]
+    (B : Module.Basis β (ZMod p) k) (eParam : Param (n * 2) s n ≃ Fin h)
+    (basisIndex : β ≃ Fin b)
+    (g : Param (n * 2) s n → MvPolynomial (Option (Param (n * 2) s n)) k)
+    (u : ℕ) (H₀ : Index (Param (n * 2) s n) β
+      (4 * (Fintype.card Q * (2 * n - 1) + (∑ i, (g i).totalDegree) + 2))) : Prop :=
+    let S := ∑ i, (g i).totalDegree
+    let G := polynomialAmbient (∏ i, g i)
+    let L := Fintype.card Q * (2 * n - 1)
+    let Hmax := 4 * (L + S + 2)
+    let J := Index (Param (n * 2) s n) β Hmax
+    let w := Nat.clog 2 (max (2 * Hmax + 1) b)
+    ∃ (hH : 2 * Hmax < 2 ^ w) (hb : b ≤ 2 ^ w) (hL : L < 2 ^ w),
+        ∀ {A : J → Type v} [∀ i, Fintype (A i)]
+          (word : (i : J) → A i → Q → Fin n → Bool), ∃ H : J,
+          (signedContraction (word H) : ZMod p) ≠
+            (Nat.card (BinaryProcessorColumn eParam basisIndex w hH hb hL word
+              (fun m => MatrixEntryChoices B u S Hmax G (ambientExponent m)) H₀ H) : ZMod p)
 
 /-- There are a Frobenius power within the budget for equations of degree at most `d` and a
 distinguished processor column such that every signed word wiring disagrees, at some column `H`,
@@ -60,18 +87,11 @@ abbrev HasSignedBinaryColumn.{v} (Q : Type*) [Fintype Q]
     (basisIndex : β ≃ Fin b)
     (g : Param (n * 2) s n → MvPolynomial (Option (Param (n * 2) s n)) k) (d : ℕ) : Prop :=
     let S := ∑ i, (g i).totalDegree
-    let G := polynomialAmbient (∏ i, g i)
     let L := Fintype.card Q * (2 * n - 1)
     let Hmax := 4 * (L + S + 2)
     let J := Index (Param (n * 2) s n) β Hmax
-    let w := Nat.clog 2 (max (2 * Hmax + 1) b)
     ∃ u : ℕ, p ^ u ≤ Nat.card k * max 1 ((d + 1) ^ (h + 1) * ((h + 2) * Hmax + S)) ∧
-      ∃ (H₀ : J) (hH : 2 * Hmax < 2 ^ w) (hb : b ≤ 2 ^ w) (hL : L < 2 ^ w),
-        ∀ {A : J → Type v} [∀ i, Fintype (A i)]
-          (word : (i : J) → A i → Q → Fin n → Bool), ∃ H : J,
-          (signedContraction (word H) : ZMod p) ≠
-            (Nat.card (BinaryProcessorColumn eParam basisIndex w hH hb hL word
-              (fun m => MatrixEntryChoices B u S Hmax G (ambientExponent m)) H₀ H) : ZMod p)
+      ∃ H₀ : J, SignedColumnDisagreement.{_, v} Q B eParam basisIndex g u H₀
 
 variable {k K O : Type*} [Field k] [Field K] [Finite k] {p : ℕ} [Fact p.Prime] [CharP k p]
   [Algebra (ZMod p) k] [Algebra k K] [CommRing O] [IsDomain O] [IsDiscreteValuationRing O]
@@ -96,10 +116,10 @@ private theorem exists_binary_column_of_place (B : Module.Basis β (ZMod p) k)
   let := charP_of_injective_algebraMap (algebraMap k K).injective p
   let := (algebraMap O K).charP (IsFractionRing.injective O K) p
   let z := Option.elim' (algebraMap O K t) x
-  obtain ⟨ι, hι⟩ := IsIntegrallyClosed.exists_finiteField_lift (k := k) (R := O) (K := K)
+  obtain ⟨ι, hι⟩ := exists_finiteField_lift (k := k) (R := O) (K := K)
   let := ι.toAlgebra
   let : IsScalarTower k O K := IsScalarTower.of_algebraMap_eq' hι.symm
-  let := (AlgHom.finrank_le_parameterDegree (K := K)
+  let := (finrank_le_parameterDegree (K := K)
     (IsScalarTower.toAlgHom k O (ResidueField O)) residue_surjective t ht₀).1
   let := Module.finite_of_finite k (M := ResidueField O)
   let κ := ResidueField O
@@ -179,7 +199,7 @@ theorem exists_binary_column_of_curve_center (B : Module.Basis β (ZMod p) k)
     (fun h0 => hJ' (((aeval _).map_det _).trans h0)) hgen).1
   let : Module.Finite (IntermediateField.adjoin k {y none}) F := hfin
   clear_value t₀ x₀
-  obtain ⟨V, σ, hV, _, hv⟩ := ValuationSubring.exists_discrete_at_coordinate_values y b₀ none
+  obtain ⟨V, σ, hV, _, hv⟩ := exists_discrete_at_coordinate_values y b₀ none
     (by simpa only [b₀, y, Option.elim'_none, map_zero] using ht₀) hcenter'
   obtain ⟨τ, hτ : (τ : F) = t₀, hτ₀ : residue V τ = residue V (σ 0)⟩ := hv none
   subst hτ

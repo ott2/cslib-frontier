@@ -17,12 +17,15 @@ An absorbing two-state matrix has a self-loop at its running state and acceptanc
 `3/4` after two steps. Clocking removes every cycle and pays the reward only at final time.
 The same example is realized by a concrete zero-work-tape fair-coin machine: false continues,
 true outputs true and halts. Thus the finite-horizon theorem also applies when no uniform
-halting bound exists. Zero horizons and the actual compact-count reader are checked too.
+halting bound exists. Zero horizons, the actual compact-count reader, unpacking
+`exists_timeLayer_configMatrix_of_mem_BPL` into both the acceptance and compact-reader theorems,
+and a negative closure witness showing `{v₀}` cannot stand in for the reachable view set are
+checked too.
 -/
 
 namespace CslibFrontierTests.TimeLayer
 
-open Matrix Finset
+open Matrix Cslib.ForMathlib.Matrix Finset
 
 private def P : Matrix (Fin 2) (Fin 2) ℚ := ![![1 / 2, 1 / 2], ![0, 1]]
 private def e : Fin 2 → ℚ := ![0, 1]
@@ -124,7 +127,7 @@ private theorem loop_mulVec (g : views → ℚ) (done : Bool) :
       (⟨machine.viewCoinStep (vertex done) bit, closed _ (vertex done).property bit⟩ : views) =
         vertex (done || bit) := Subtype.ext (step_view done bit)
   rw [loopMatrix, Matrix.smul_mulVec, Pi.smul_apply, MultiTapePTM.configMatrix,
-    Matrix.coinStepMatrix_mulVec closed]
+    coinStepMatrix_mulVec closed]
   simp only [hcoin, Fintype.sum_bool, Bool.or_false, Bool.or_true, smul_eq_mul]
   ring
 
@@ -174,12 +177,90 @@ example :
     exact MultiTapeNTM.runsInSpace_zero_tapes _ _ _
   have hentry : timeLayer 2 loopMatrix (toLex (0, vertex false)) (toLex (1, vertex true)) =
       1 / 2 := by
-    norm_num [timeLayer, loopMatrix, MultiTapePTM.configMatrix, Matrix.coinStepMatrix,
+    norm_num [timeLayer, loopMatrix, MultiTapePTM.configMatrix, coinStepMatrix,
       Fintype.sum_bool, vertex, step_view, view_injective.eq_iff]
   have h := timeLayer_configMatrix_eq_coinCountWithSymbol_of_reachable (R := ℚ)
     machine 0 hs reachable (T := 2) 0 1 (vertex false) (vertex true)
   change timeLayer 2 loopMatrix (toLex (0, vertex false)) (toLex (1, vertex true)) = _ at h
   rw [hentry] at h
   exact h.symm
+
+-- Negative witness: `{initView}` fails `hclosed` on the accepting 2-view machine, so `V` cannot
+-- degenerate to a singleton containing only the start view.
+example : ¬ ∀ v ∈ ({machine.toNTM.initView []} : Finset (FiniteCfg 0 Bool Unit)),
+    ∀ bit, machine.viewCoinStep v bit ∈
+      ({machine.toNTM.initView []} : Finset (FiniteCfg 0 Bool Unit)) := by
+  intro h
+  have hstep := h (machine.toNTM.initView []) (mem_singleton_self _) true
+  rw [mem_singleton, start_eq, step_view] at hstep
+  exact absurd (view_injective hstep) (by decide)
+
+-- Positive witness: `exists_timeLayer_configMatrix_of_mem_BPL` unpacks directly into both
+-- `timeLayer_configMatrix_acceptance` and
+-- `timeLayer_configMatrix_eq_coinCountWithSymbol_of_reachable`.
+open scoped Classical in
+example (enc : Unit ↪ List Bool) :
+    ∃ (k : ℕ) (State : Type) (_ : Fintype State) (M : MultiTapePTM k Bool State) (c d : ℕ)
+      (V : Finset (FiniteCfg k Bool State)) (hinit : M.toNTM.initView (enc ()) ∈ V),
+      let T := polyClock d (enc ()).length
+      let P := (2 : ℚ)⁻¹ • M.configMatrix ℚ V
+      let B := radix (radixExponent State c) (enc ()).length
+      timeLayerPotential T P (FiniteCfg.acceptVec ℚ V) (toLex (0, ⟨_, hinit⟩)) =
+        (M.acceptCoins (enc ()) T : ℚ) / 2 ^ T ∧
+      2 / 3 ≤ (M.acceptCoins (enc ()) T : ℚ) / 2 ^ T ∧
+      ∀ (i j : Fin (T + 1)) (x y : V),
+        Matrix.timeLayer T P (toLex (i, x)) (toLex (j, y)) =
+          if i.val + 1 = j.val then
+            (coinCountWithSymbol M B (enc ()).length (vertexID B x.val) (vertexID B y.val)
+              (enc ())[queryIndex (k := k) B (vertexID B x.val)]? : ℚ) / 2 else 0 := by
+  classical
+  let acceptAlways : MultiTapePTM 0 Bool Unit :=
+    { initial := ()
+      tr := fun _ _ _ _ _ =>
+        .step
+          { inputTape := 0
+            workTapes := Fin.elim0
+            output := some true
+            state := none }
+          Empty.elim Empty.elim }
+  have hstep (w : List Bool) (bit : Bool) :
+      acceptAlways.stepCoins [bit] (acceptAlways.toNTM.initCfg w) =
+        ⟨none, 1, Fin.elim0, Fin.elim0, [true]⟩ := by
+    rw [MultiTapePTM.initCfg_toNTM, ← MultiTapePTM.tapes_runClosedConfigFromCoins]
+    exact Cfg.ext_zero_tapes rfl rfl rfl
+  have hBPL : (Set.univ : Set Unit) ∈ Cslib.Complexity.BPL enc := by
+    refine ⟨0, Unit, inferInstance, acceptAlways, 0, fun a =>
+      ⟨MultiTapeNTM.runsInSpace_zero_tapes _ _ _, 1, ?_, fun _ => ?_, fun ha => absurd trivial ha⟩⟩
+    · refine (MultiTapePTM.runsInTime_toNTM_iff _).mpr fun final hfinal => ?_
+      rw [MultiTapePTM.eval_runClosedConfigFrom_eq_map_coins] at hfinal
+      obtain ⟨coins, hcoins, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hfinal
+      obtain ⟨bit, rfl⟩ : ∃ bit, coins = [bit] := by
+        rw [Cslib.BitString.mem_support_uniformList_iff, List.length_eq_one_iff] at hcoins
+        exact hcoins
+      rw [MultiTapePTM.tapes_runClosedConfigFromCoins]
+      exact congrArg Cfg.state (hstep (enc a) bit)
+    · have hacc : acceptAlways.acceptCoins (enc a) 1 = 2 := by
+        rw [MultiTapePTM.acceptCoins]
+        have hfilt : (Finset.univ : Finset (Fin 1 → Bool)).filter (fun w =>
+            (acceptAlways.stepCoins (List.ofFn w) (acceptAlways.toNTM.initCfg (enc a))).Halted ∧
+              (acceptAlways.stepCoins (List.ofFn w)
+                (acceptAlways.toNTM.initCfg (enc a))).output = [true]) = Finset.univ := by
+          ext w
+          have hw : List.ofFn w = [w 0] := by simp
+          simp only [Finset.mem_filter, Finset.mem_univ, hw, hstep, Cfg.Halted, and_self]
+        rw [hfilt]
+        decide
+      rw [hacc]
+      norm_num
+  obtain ⟨k, State, hfin, M, c, d, hlog, hM⟩ :=
+    Cslib.Complexity.exists_timeLayer_configMatrix_of_mem_BPL hBPL
+  let _ : Fintype State := Fintype.ofFinite State
+  obtain ⟨V, hinit, -, hclosed, hreach, -, -, -, -, -, -, -, -, -, hmem, -⟩ := hM ()
+  have hacc := M.timeLayer_configMatrix_acceptance (R := ℚ) hclosed hinit
+    (polyClock d (enc ()).length)
+  refine ⟨k, State, inferInstance, M, c, d, V, hinit, hacc, hacc ▸ hmem trivial, ?_⟩
+  intro i j x y
+  exact timeLayer_configMatrix_eq_coinCountWithSymbol_of_reachable (R := ℚ)
+    M c (hlog.runsInSpace ()) hreach i j x y
 
 end CslibFrontierTests.TimeLayer

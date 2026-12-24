@@ -339,7 +339,14 @@ register_result "widget-original-note" where
         orig_buf = io.StringIO()
         with contextlib.redirect_stdout(orig_buf):
             ap.main(["--id", "widget-original-note", "--from-source"], root=self.root)
-        self.assertIn("Original library result", orig_buf.getvalue())
+        self.assertIn("Independent formulation", orig_buf.getvalue())
+        self.assertNotIn("Pinned source inspected", orig_buf.getvalue())
+        packet = json.loads(mod_buf.getvalue())["packets"][0]
+        self.assertIn("Pinned source inspected", ap.render_packet_markdown(packet))
+        background = ap.render_packet_markdown(dict(packet, original=True))
+        self.assertIn("Background theorem", background)
+        self.assertNotIn("Claimed source theorem", background)
+        self.assertNotIn("Pinned source inspected", background)
 
         # Priority queue ranks the high-risk, downstream-imported 2026 result #1.
         q_buf = io.StringIO()
@@ -348,6 +355,10 @@ register_result "widget-original-note" where
         self.assertEqual(rc, 0)
         q_data = json.loads(q_buf.getvalue())
         self.assertEqual(q_data["human_reviewed"], 0)
+        queue = ap.render_queue_markdown(q_data["queue"], 2, 0)
+        self.assertIn("Independent formulation", queue)
+        self.assertNotIn("awaiting human source verification", queue)
+        self.assertNotIn("citation recorded", orig_buf.getvalue())
         self.assertEqual(q_data["queue"][0]["id"], "widget-security")
         self.assertGreater(
             q_data["queue"][0]["priority_score"], q_data["queue"][1]["priority_score"]
@@ -2175,6 +2186,45 @@ register_result "uses-one" where
             self.assertIsNone(chosen_err)
             self.assertEqual(chosen_src, "registry_blame")
             self.assertEqual(chosen_sha, c_skew)
+
+    def test_sources_index_reads_sharded_manual_sources(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cslib-sources-shard-") as tmp:
+            root = Path(tmp)
+            (root / "manual" / "sources").mkdir(parents=True)
+            (root / "manual" / "sources.md").write_text(
+                '<a id="main2025"></a>\n## main2025\nMain entry. Key `Main2025`.\n',
+                encoding="utf-8",
+            )
+            (root / "manual" / "sources" / "crypto.md").write_text(
+                '<a id="shard2026"></a>\n## shard2026\nSharded entry checked firsthand. Key `Shard2026`.\n',
+                encoding="utf-8",
+            )
+            idx = ap.SourcesIndex(root)
+            note = idx.lookup("Shard2026", None)
+            self.assertIsNotNone(note)
+            assert note is not None
+            self.assertEqual(note.source_file, "manual/sources/crypto.md")
+            self.assertEqual(note.start_line, 2)
+            self.assertIn("`manual/sources/crypto.md`", ap.assess_edition_pinning(None, note))
+
+    def test_parse_bibtex_loads_sharded_bib_files_with_comments(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cslib-bib-shard-") as tmp:
+            root = Path(tmp)
+            (root / "references.bib").write_text(
+                "@misc{Main2025,\n  title = {Main},\n  year = {2025}\n}\n% trailing comment\n",
+                encoding="utf-8",
+            )
+            (root / "bib").mkdir()
+            (root / "bib/extra.bib").write_text(
+                "@article{Shard2026,\n  author = {Ada},\n  title = {Sharded},\n  year = {2026}\n}\n",
+                encoding="utf-8",
+            )
+            entries = ap.parse_bibtex(root)
+            self.assertEqual(entries["Main2025"].source_file, "references.bib")
+            self.assertEqual(entries["Main2025"].end_line, 4)
+            self.assertNotIn("trailing comment", entries["Main2025"].raw)
+            self.assertEqual(entries["Shard2026"].source_file, "bib/extra.bib")
+            self.assertEqual(entries["Shard2026"].fields["title"], "Sharded")
 
 
 if __name__ == "__main__":

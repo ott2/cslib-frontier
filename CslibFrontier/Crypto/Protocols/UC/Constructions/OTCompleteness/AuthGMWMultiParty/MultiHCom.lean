@@ -47,6 +47,9 @@ completeness, and UC realization proofs are open and tracked under `#1212`.
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.fMultiHCom_polyBounded`: zero-call budget bound for `fMultiHCom`.
+* `Cslib.Crypto.Protocols.UC.MultiHComState.stepInput_queryCommit_snd`,
+  `Cslib.Crypto.Protocols.UC.MultiHComState.stepInput_queryOpen_snd`: read-only query preservation
+  for `MultiHComState.stepInput`.
 * `Cslib.Crypto.Protocols.UC.multiHComPairCap_polynomiallyBounded`,
   `multiHComDataSlot_ne_maskSlot`, `multiHComCheckIds_ne_map_dataSlot`,
   `multiHComCheckIds_inj`: polynomial capacity closure and slot/opening-key distinctness.
@@ -200,6 +203,42 @@ theorem fMultiHCom_polyBounded (n : ℕ) (cap : ℕ → ℕ) :
   rcases q with ⟨_, _⟩ | _ <;>
     exact Machine.isQueryBounded_sample (OracleComp.IsCostBounded.pure _ 0)
 
+/-- `MultiHComState.stepInput` on `.queryCommit` leaves the state unchanged. -/
+theorem MultiHComState.stepInput_queryCommit_snd {n : ℕ} (s : MultiHComState n)
+    (i sender : Fin n) (id : ℕ) :
+    (s.stepInput i (.queryCommit sender id)).2 = s := by
+  dsimp only [MultiHComState.stepInput]
+  split_ifs <;> rfl
+
+/-- `MultiHComState.stepInput` on `.queryOpen` leaves the state unchanged. -/
+theorem MultiHComState.stepInput_queryOpen_snd {n : ℕ} (s : MultiHComState n)
+    (i sender : Fin n) (ids : List ℕ) :
+    (s.stepInput i (.queryOpen sender ids)).2 = s := by
+  dsimp only [MultiHComState.stepInput]
+  split_ifs <;> rfl
+
+/-- `MultiHComState.stepInput` on `.commit` at a fresh in-bounds slot returns `none` and writes
+`some b` into sender `i`'s `bits` table. -/
+theorem MultiHComState.stepInput_commit_eq {n : ℕ} {s : MultiHComState n} {i : Fin n} {id : ℕ}
+    {b : Bool} (hlt : id < (s.bank i).cap) (hnone : (s.bank i).bits id = none) :
+    s.stepInput i (.commit id b) =
+      (none,
+        { bank := Function.update s.bank i
+            { s.bank i with bits := Function.update (s.bank i).bits id (some b) } }) := by
+  simp [MultiHComState.stepInput, hlt, hnone]
+
+/-- `MultiHComState.stepInput` on `.openLin` when all slots in `ids` are committed returns `none`
+and records `xorBits` in sender `i`'s `opened` table. -/
+theorem MultiHComState.stepInput_openLin_eq {n : ℕ} {s : MultiHComState n} {i : Fin n}
+    {ids : List ℕ} (hall : (s.bank i).allCommitted ids = true) :
+    s.stepInput i (.openLin ids) =
+      (none,
+        { bank := Function.update s.bank i
+            { s.bank i with
+              opened := Function.update (s.bank i).opened ids
+                (some (xorBits (s.bank i).bits ids)) } }) := by
+  simp [MultiHComState.stepInput, hall]
+
 /-! ### Check keys, pairwise `fHCom2` capacity, and disjoint slot layout -/
 
 /-- Identifier for one cross-verifier consistency-check round on `(sender, id)` challenged by
@@ -257,10 +296,8 @@ private theorem maskOffset_lt {n κ t : ℕ} (k : Fin n) (ht : t < κ + 1) :
 /-- Every logical slot `id < c` maps strictly below `multiHComPairCap`. -/
 theorem multiHComDataSlot_lt {n κ c id : ℕ} (hid : id < c) :
     multiHComDataSlot n κ id < (n * (κ + 1) + 1) * c := by
-  have h := Nat.mul_add_lt_mul_of_lt_of_lt hid (show 0 < n * (κ + 1) + 1 from Nat.succ_pos _)
-  simp only [Nat.mul_comm (n * (κ + 1) + 1), Nat.add_zero] at h
-  rw [Nat.mul_comm (n * (κ + 1) + 1) c]
-  exact h
+  rw [multiHComDataSlot, Nat.mul_comm (n * (κ + 1) + 1) c]
+  exact Nat.mul_lt_mul_of_pos_right hid (Nat.succ_pos _)
 
 /-- Every mask slot with `id < c` and `t < κ + 1` maps strictly below `multiHComPairCap`. -/
 theorem multiHComMaskSlot_lt {n κ c id t : ℕ} (hid : id < c) (k : Fin n) (ht : t < κ + 1) :
@@ -308,13 +345,10 @@ theorem multiHComCheckIds_ne_map_dataSlot {n κ id t : ℕ} (k : Fin n) (ht : t 
     (c : Bool) (ids : List ℕ) :
     multiHComCheckIds κ id k t c ≠ ids.map (multiHComDataSlot n κ) := by
   intro h
-  cases ids with
-  | nil => cases c <;> simp [multiHComCheckIds] at h
-  | cons _ _ =>
-    cases c <;> simp only [multiHComCheckIds, ↓reduceIte, Bool.false_eq_true, List.map_cons,
-      List.cons.injEq] at h
-    · exact multiHComDataSlot_ne_maskSlot k ht h.1.symm
-    · exact multiHComDataSlot_ne_maskSlot k ht h.1.symm
+  cases ids <;> cases c <;>
+    simp only [multiHComCheckIds, ↓reduceIte, Bool.false_eq_true, List.map_nil, List.map_cons,
+      List.cons.injEq, reduceCtorEq] at h
+  all_goals exact multiHComDataSlot_ne_maskSlot k ht h.1.symm
 
 /-- Equal `multiHComCheckIds` lists force equal `(id, k, t, c)` parameters. -/
 theorem multiHComCheckIds_inj {n κ id₁ id₂ t₁ t₂ : ℕ} {k₁ k₂ : Fin n} {c₁ c₂ : Bool}

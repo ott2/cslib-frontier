@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.ImpossibilityBase
 import CslibFrontier.Crypto.Negligible.InversePolynomial
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.LocalStep
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
@@ -120,280 +121,16 @@ honest server `0`. -/
 /-- `stolenVerifierImpersonateEnv` makes at most `9` calls per execution. -/
 theorem stolenVerifierImpersonateEnv_polyBounded :
     stolenVerifierImpersonateEnv.PolyBounded 9 := fun κ _ => by
+  have hq {q m} {k : PAKEtoAPAKELocalExecSpec q → ProbOracleComp PAKEtoAPAKELocalExecSpec Bool}
+      (hk : ∀ r, OracleComp.IsQueryBounded (k r) m) :
+      OracleComp.IsQueryBounded (ProbOracleComp.query q >>= k) (1 + m) :=
+    (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind hk
   rw [Polynomial.eval_ofNat, show (9 : ℕ) = 1 + (1 + (1 + (1 + (1 + 4)))) by norm_num]
-  refine (Machine.isQueryBounded_sample (BitString.uniformBits_isQueryBounded κ)).bind fun _ => ?_
-  refine (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ => ?_
-  refine (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ => ?_
-  refine (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun rFile => ?_
-  refine (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ => ?_
-  rcases rFile with _ | (nr | _) <;> try exact OracleComp.IsCostBounded.pure _ 4
-  rcases nr with (_ | ⟨_, _⟩) | _ | _ | _ <;> try exact OracleComp.IsCostBounded.pure _ 4
-  rw [show (4 : ℕ) = 1 + (1 + (1 + (1 + 0))) by norm_num]
-  exact (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ =>
-    (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ =>
-      (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ =>
-        (OracleComp.IsCostBounded.query (cost := fun _ => 1) (Sum.inr _)).bind fun _ =>
-          OracleComp.IsCostBounded.pure _ 0
-
-/-- Subroutine state of `(fpakeBundle, froBits)` under static client corruption `C = {1}`. -/
-private abbrev localC1SubState (outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (pSt : PAKEState PAKEKeyBundle) (cache : List (PAKEtoAPAKEHashQuery × List Bool)) :
-    (hetSessionRouter ({1} : Finset (Fin 2)) fun j =>
-      pakeToApakeSubProtocols outLen keyLen kcLen j κ {1}).State :=
-  fun j => match j with
-    | 0 => pSt
-    | 1 => { secParam := κ, cache := cache }
-
-private abbrev localC1SubM (outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ) :=
-  hetSessionRouter ({1} : Finset (Fin 2)) fun j =>
-    pakeToApakeSubProtocols outLen keyLen kcLen j κ {1}
-
-private abbrev localC1Wrap (saltLen : ℕ → ℕ) (κ : ℕ) :=
-  pkgMultiHybridWrap
-    (NQ := fun j => RoutedNetQ 2 (pakeToApakeSubIn j) (pakeToApakeSubBackQ j))
-    (hetReplyPkg 2 pakeToApakeSubOut pakeToApakeSubBackR).inj
-    (pakeToApakeLocalHybrid true saltLen κ {1})
-
-private theorem localC1_party0_run (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (x : APAKEInput) (s : PAKEtoAPAKEState)
-    (sub : (localC1SubM outLen keyLen kcLen κ).State) :
-    ((corruptRouter ({1} : Finset (Fin 2))
-        (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})).handle (.inl (0, x))).run
-        (s, sub) =
-      Equiv.prodAssoc _ _ _ <$> (localC1SubM outLen keyLen kcLen κ).runFrom
-        (liftHetMultiParty (((pakeToApakeLocalHybrid true saltLen κ {1}).handle
-          (.inl (0, x))).run s)) sub := by
-  have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
-  rw [corruptRouter_handle_inl_of_notMem _ _ h01]
-  rfl
-
-private theorem localC1_outer_run (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (nq : PAKEtoAPAKENetQ) (s : PAKEtoAPAKEState)
-    (sub : (localC1SubM outLen keyLen kcLen κ).State) :
-    ((corruptRouter ({1} : Finset (Fin 2))
-        (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})).handle
-        (.inr (.inr (.outer nq)))).run (s, sub) =
-      Prod.map Sum.inr id <$> (Equiv.prodAssoc _ _ _ <$>
-        (localC1SubM outLen keyLen kcLen κ).runFrom
-          (Prod.map Sum.inl id <$> liftHetMultiParty
-            (((pakeToApakeLocalHybrid true saltLen κ {1}).handle (.inr nq)).run s)) sub) := by
-  erw [corruptRouter_handle_inr_inr, StateT.run_map]
-  change Prod.map Sum.inr id <$> (Equiv.prodAssoc _ _ _ <$>
-    (localC1SubM outLen keyLen kcLen κ).runFrom
-      (liftHetMultiParty (((Sum.inl : PAKEtoAPAKENetR → PAKEtoAPAKELocalNetR) <$>
-        (pakeToApakeLocalHybrid true saltLen κ {1}).handle (.inr nq)).run s)) sub) = _
-  erw [StateT.run_map, liftHetMultiParty_map]
-  rfl
-
-private theorem localC1_subPAKE_pure (outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (q : Fin 2 × PAKEInput ⊕ RoutedNetQ 2 PAKEInput (PAKEBackQ PAKEKeyBundle))
-    (pSt pSt' : PAKEState PAKEKeyBundle)
-    (r : protocolSpec 2 PAKEInput (PAKEOutput PAKEKeyBundle)
-      (RoutedNetQ 2 PAKEInput (PAKEBackQ PAKEKeyBundle))
-      (RoutedNetR (PAKEOutput PAKEKeyBundle) PAKEBackR) q)
-    (cache : List (PAKEtoAPAKEHashQuery × List Bool))
-    (hq : ((corruptRouter ({1} : Finset (Fin 2))
-        ((fpakeBundle keyLen kcLen).toProtocol κ {1})).handle q).run pSt = pure (r, pSt')) :
-    ((localC1SubM outLen keyLen kcLen κ).handle ⟨0, q⟩).run
-        (localC1SubState outLen keyLen kcLen κ pSt cache) =
-      pure (r, localC1SubState outLen keyLen kcLen κ pSt' cache) := by
-  change Prod.map id (Function.update (localC1SubState outLen keyLen kcLen κ pSt cache) 0) <$>
-    ((corruptRouter ({1} : Finset (Fin 2))
-      ((fpakeBundle keyLen kcLen).toProtocol κ {1})).handle q).run pSt = _
-  rw [hq]
-  erw [map_pure]
-  dsimp only [Prod.map, id_eq]
-  congr 2
-  funext j
-  fin_cases j <;> rfl
-
-private theorem localC1_party0_pure (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (x : APAKEInput) (s s' : PAKEtoAPAKEState) (r : Option (APAKEOutput (List Bool)))
-    (sub : (localC1SubM outLen keyLen kcLen κ).State)
-    (hcore : ((pakeToApakeLocalHybrid true saltLen κ {1}).handle (.inl (0, x))).run s =
-      pure (r, s')) :
-    ((corruptRouter ({1} : Finset (Fin 2))
-        (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})).handle (.inl (0, x))).run
-        (s, sub) =
-      pure (r, (s', sub)) := by
-  rw [localC1_party0_run, hcore]
-  erw [Machine.runFrom_pure, map_pure]
-  rfl
-
-private theorem localC1_sub0_pure (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ)
-    (nq : RoutedNetQ 2 PAKEInput (PAKEBackQ PAKEKeyBundle))
-    (s : PAKEtoAPAKEState)
-    (sub sub' : (localC1SubM outLen keyLen kcLen κ).State)
-    (r : RoutedNetR (PAKEOutput PAKEKeyBundle) PAKEBackR)
-    (hsub : ((localC1SubM outLen keyLen kcLen κ).handle ⟨0, .inr nq⟩).run sub = pure (r, sub')) :
-    ((corruptRouter ({1} : Finset (Fin 2))
-        (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})).handle
-        (.inr (.inr (.sub 0 nq)))).run (s, sub) =
-      pure (.inr (.inr ⟨0, r⟩), (s, sub')) := by
-  erw [corruptRouter_handle_inr_inr, StateT.run_map]
-  change Prod.map Sum.inr id <$> (Equiv.prodAssoc _ _ _ <$>
-    (localC1SubM outLen keyLen kcLen κ).runFrom
-      (((localC1Wrap saltLen κ).handle (.inr (.sub 0 nq))).run s) sub) = _
-  have hW : ((localC1Wrap saltLen κ).handle (.inr (.sub 0 nq))).run s =
-      (fun r' => ((Sum.inr ⟨(0 : Fin 2), r'⟩ : PAKEtoAPAKELocalNetR), s)) <$>
-        ProbOracleComp.query
-          (spec := hetSessionSpec 2 pakeToApakeSubIn pakeToApakeSubOut
-            (fun j => RoutedNetQ 2 (pakeToApakeSubIn j) (pakeToApakeSubBackQ j))
-            (fun j => RoutedNetR (pakeToApakeSubOut j) (pakeToApakeSubBackR j)))
-          ⟨0, .inr nq⟩ := by
-    dsimp only [localC1Wrap, pkgMultiHybridWrap, hetReplyPkg]
-    erw [StateT.run_lift, bind_pure_comp, Functor.map_map]
-  rw [hW]
-  erw [Machine.runFrom_map, Machine.runFrom_query, hsub, map_pure]
-  rfl
-
-/-- Real-world registration step (`storePwdFile` at honest server `0`) for
-`pakeToApakeLocalProtocol` on `C = {1}`: draws a fresh `salt` and `rw`, stores the file entry, and
-caches `({ uid := ⟨[]⟩, salt, pw }, rw)` in `froBits`. -/
-private theorem pakeToApakeLocal_C1_storePwdFile_handle
-    (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ) (pw : List Bool) :
-    let M := corruptRouter ({1} : Finset (Fin 2))
-      (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})
-    let s0 : PAKEtoAPAKEState := { secParam := κ, serverCorrupt := false, clientCorrupt := true }
-    let p0C1 : PAKEState PAKEKeyBundle := { secParam := κ, corrupt0 := false, corrupt1 := true }
-    Machine.closeEval ((M.handle (.inl (0, .storePwdFile ⟨[]⟩ pw))).run
-        ((s0, localC1SubState outLen keyLen kcLen κ p0C1 []) : M.State)) =
-      (BitString.uniformList (saltLen κ)).bind fun salt =>
-        let hq : PAKEtoAPAKEHashQuery := { uid := ⟨[]⟩, salt := salt, pw := pw }
-        (BitString.uniformList (outLen κ)).map fun rw =>
-          (none, ((s0.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := false },
-            localC1SubState outLen keyLen kcLen κ p0C1 [(hq, rw)]) : M.State)) := by
-  intro M s0 p0C1
-  have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
-  let sub0 := localC1SubState outLen keyLen kcLen κ p0C1 []
-  have hcore : ((pakeToApakeLocalHybrid true saltLen κ {1}).handle
-      (.inl (0, .storePwdFile ⟨[]⟩ pw))).run s0 =
-      (ProbOracleComp.sample (BitString.uniformBits (saltLen κ)) >>= fun salt =>
-        ProbOracleComp.query
-          (spec := hetMultiPartySpec 2 2 pakeToApakeSubIn pakeToApakeSubOut)
-          ⟨1, 0, { uid := ⟨[]⟩, salt := salt, pw := pw }⟩ >>= fun mrw =>
-        pure (none,
-          s0.setFile ⟨[]⟩ { salt := salt, rw := mrw.getD [], compromised := false })) := by
-    simp [pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run, h01, s0, PAKEtoAPAKEState.getFile]
-  erw [localC1_party0_run, hcore, liftHetMultiParty_bind, liftHetMultiParty_sample]
-  uc_norm
-  rw [BitString.eval_uniformBits]
-  refine congrArg ((BitString.uniformList (saltLen κ)).bind ·) (funext fun salt => ?_)
-  have hsubRO : Machine.closeEval (((localC1SubM outLen keyLen kcLen κ).handle
-      ⟨1, .inl (0, { uid := ⟨[]⟩, salt := salt, pw := pw })⟩).run sub0) =
-      (BitString.uniformList (outLen κ)).map fun rw =>
-        (some rw, localC1SubState outLen keyLen kcLen κ p0C1
-          [({ uid := ⟨[]⟩, salt := salt, pw := pw }, rw)]) := by
-    have hro0 : ((corruptRouter ({1} : Finset (Fin 2)) ((froBits outLen).toProtocol κ {1})).handle
-        (.inl (0, { uid := ⟨[]⟩, salt := salt, pw := pw }))).run (sub0 1) =
-        (fun rval => (some rval, (⟨κ, [({ uid := ⟨[]⟩, salt := salt, pw := pw }, rval)]⟩ :
-          RandomOracleState PAKEtoAPAKEHashQuery (List Bool)))) <$>
-          ProbOracleComp.sample (BitString.uniformBits (outLen κ)) := by
-      simp [sub0, localC1SubState, corruptRouter, froBits, fro, evalRandomOracle,
-        IdealFunctionality.toProtocol, StateT.run, h01, memoize, List.lookup_nil,
-        ProbOracleComp.sample_map]
-    change Machine.closeEval (Prod.map id (Function.update sub0 1) <$>
-      ((corruptRouter ({1} : Finset (Fin 2)) ((froBits outLen).toProtocol κ {1})).handle
-        (.inl (0, { uid := ⟨[]⟩, salt := salt, pw := pw }))).run (sub0 1)) = _
-    erw [hro0]
-    uc_norm
-    rw [BitString.eval_uniformBits]
-    exact congrArg (· <$> BitString.uniformList (outLen κ))
-      (funext fun rval => Prod.ext rfl (funext fun j => by fin_cases j <;> rfl))
-  erw [liftHetMultiParty_bind, liftHetMultiParty_query_inr]
-  uc_norm
-  erw [hsubRO]
-  uc_norm
-  refine congrArg ((BitString.uniformList (outLen κ)).bind ·) (funext fun rw => ?_)
-  erw [show ∀ x, liftHetMultiParty (NQ := fun j => RoutedNetQ 2 (pakeToApakeSubIn j)
-      (pakeToApakeSubBackQ j)) (NR := fun j => RoutedNetR (pakeToApakeSubOut j)
-      (pakeToApakeSubBackR j)) (pure x) = pure x from fun _ => rfl,
-    Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map]
-  rfl
-
-/-- Real-world server-session opening step (`serverSession` at honest server `0`) for
-`pakeToApakeLocalProtocol` on `C = {1}`: records the server session and opens `fpakeBundle` on
-`rw`. -/
-private theorem pakeToApakeLocal_C1_serverSession_handle
-    (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ) (salt rw : List Bool)
-    (cache : List (PAKEtoAPAKEHashQuery × List Bool)) :
-    let M := corruptRouter ({1} : Finset (Fin 2))
-      (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})
-    let s0 : PAKEtoAPAKEState := { secParam := κ, serverCorrupt := false, clientCorrupt := true }
-    let s1 := s0.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := true }
-    let s2 := s1.setServer ⟨[]⟩ { uid := ⟨[]⟩, salt := salt }
-    let p0C1 : PAKEState PAKEKeyBundle := { secParam := κ, corrupt0 := false, corrupt1 := true }
-    let p1 := p0C1.setRecord 0 ⟨[]⟩ { password := rw }
-    (M.handle (.inl (0, .serverSession ⟨[]⟩ ⟨[]⟩))).run
-        ((s1, localC1SubState outLen keyLen kcLen κ p0C1 cache) : M.State) =
-      pure (none, ((s2, localC1SubState outLen keyLen kcLen κ p1 cache) : M.State)) := by
-  intro M s0 s1 s2 p0C1 p1
-  have hcore5 : ((pakeToApakeLocalHybrid true saltLen κ {1}).handle
-      (.inl (0, .serverSession ⟨[]⟩ ⟨[]⟩))).run s1 =
-      (ProbOracleComp.query
-        (spec := hetMultiPartySpec 2 2 pakeToApakeSubIn pakeToApakeSubOut)
-        ⟨0, 0, .newSession ⟨[]⟩ rw⟩ >>= fun _ =>
-        pure ((none : Option (APAKEOutput (List Bool))), s2)) := by
-    simp only [s2, s1, s0, pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run,
-      PAKEtoAPAKEState.getFile, PAKEtoAPAKEState.setFile, PAKEtoAPAKEState.getServer,
-      Finset.mem_singleton, Fin.reduceEq, ↓reduceIte, List.lookup_cons_self,
-      List.lookup_nil, upsertAssoc]
-    erw [bind_pure_comp]
-  rw [localC1_party0_run, hcore5]
-  erw [liftHetMultiParty_bind, liftHetMultiParty_query_inr,
-    Machine.runFrom_query_bind_of_pure (localC1SubM outLen keyLen kcLen κ)
-      (localC1_subPAKE_pure outLen keyLen kcLen κ (.inl (0, .newSession ⟨[]⟩ rw))
-        p0C1 p1 none cache (by
-        simp [corruptRouter, fpakeBundle, fpake, fpakeOnInput, IdealFunctionality.toProtocol,
-          StateT.run, p0C1, p1, PAKEState.isCorrupt, PAKEState.getRecord,
-          ProbOracleComp.sample_pure])), Machine.runFrom_pure, map_pure]
-  rfl
-
-/-- Real-world client-confirmation step (`deliverClientConfirm ⟨[]⟩ []`) for
-`pakeToApakeLocalProtocol` on `C = {1}` after `fpakeBundle` delivers the all-empty key bundle:
-accepts and stores `outcome := some (.key [])` at honest server `0`. -/
-private theorem pakeToApakeLocal_C1_deliverClientConfirm_handle
-    (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ) (salt rw : List Bool)
-    (cache : List (PAKEtoAPAKEHashQuery × List Bool)) :
-    let M := corruptRouter ({1} : Finset (Fin 2))
-      (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})
-    let s0 : PAKEtoAPAKEState := { secParam := κ, serverCorrupt := false, clientCorrupt := true }
-    let s1 := s0.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := true }
-    let s2 := s1.setServer ⟨[]⟩ { uid := ⟨[]⟩, salt := salt }
-    let s3 := s2.setServer ⟨[]⟩ { uid := ⟨[]⟩, salt := salt, outcome := some (.key []) }
-    let eb : PAKEKeyBundle := { key := [], kcS := [], kcC := [] }
-    let p0C1 : PAKEState PAKEKeyBundle := { secParam := κ, corrupt0 := false, corrupt1 := true }
-    let p3 := p0C1.setRecord 0 ⟨[]⟩ { password := rw, status := .compromised, key := some eb }
-    (M.handle (.inr (.inr (.outer (.deliverClientConfirm ⟨[]⟩ []))))).run
-        ((s2, localC1SubState outLen keyLen kcLen κ p3 cache) : M.State) =
-      pure (.inr (.inl (.ack true)),
-        ((s3, localC1SubState outLen keyLen kcLen κ p3 cache) : M.State)) := by
-  intro M s0 s1 s2 s3 eb p0C1 p3
-  have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
-  have hcore8 : ((pakeToApakeLocalHybrid true saltLen κ {1}).handle
-      (.inr (.deliverClientConfirm ⟨[]⟩ []))).run s2 =
-      (ProbOracleComp.query
-        (spec := hetMultiPartySpec 2 2 pakeToApakeSubIn pakeToApakeSubOut)
-        ⟨0, 0, .poll ⟨[]⟩⟩ >>= fun out =>
-        match extractBundle out with
-        | some b => pure (.ack true, s2.setServer ⟨[]⟩
-            { uid := ⟨[]⟩, salt := salt,
-              outcome := some (if b.kcC = [] then .key b.key else .abort) })
-        | none => pure (.ack false, s2)) := by
-    simp [s2, pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run,
-      PAKEtoAPAKEState.getServer, PAKEtoAPAKEState.setServer]
-    rfl
-  rw [localC1_outer_run, hcore8]
-  erw [liftHetMultiParty_bind, liftHetMultiParty_query_inr, Machine.runFrom_map,
-    Machine.runFrom_query_bind_of_pure (localC1SubM outLen keyLen kcLen κ)
-      (localC1_subPAKE_pure outLen keyLen kcLen κ (.inl (0, .poll ⟨[]⟩))
-        p3 p3 (some (.key eb)) cache (by
-        simp [corruptRouter, fpakeBundle, fpake, fpakeOnInput, IdealFunctionality.toProtocol,
-          StateT.run, h01, p3, p0C1, PAKEState.isCorrupt, PAKEState.getRecord, PAKEState.setRecord,
-          upsertAssoc, ProbOracleComp.sample_pure]))]
-  dsimp only [extractBundle, eb]
-  erw [ite_eq_left rfl, Machine.runFrom_pure, map_pure]
-  rfl
+  refine (Machine.isQueryBounded_sample (BitString.uniformBits_isQueryBounded κ)).bind fun _ =>
+    hq fun _ => hq fun _ => hq fun rFile => hq fun _ => ?_
+  rcases rFile with _ | ((_ | ⟨_, _⟩) | _ | _ | _) | _ <;>
+    try exact OracleComp.IsCostBounded.pure _ 4
+  exact hq fun _ => hq fun _ => hq fun _ => hq fun _ => OracleComp.IsCostBounded.pure _ 0
 
 /-- Real-world execution of `stolenVerifierImpersonateEnv` against
 `(pakeToApakeLocalProtocol, dummyAdversary)` on `C = {1}` outputs `true` with probability `1`. -/
@@ -401,97 +138,36 @@ theorem eval_exec_pakeToApakeLocal_stolenVerifier
     (saltLen outLen keyLen kcLen : ℕ → ℕ) (κ : ℕ) (z : List Bool) :
     (exec (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen)
       (dummyAdversary 2 _ _) {1} stolenVerifierImpersonateEnv κ z).eval = PMF.pure true := by
-  let M := corruptRouter ({1} : Finset (Fin 2))
-    (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen κ {1})
-  let s0 : PAKEtoAPAKEState := { secParam := κ, serverCorrupt := false, clientCorrupt := true }
-  let p0C1 : PAKEState PAKEKeyBundle := { secParam := κ, corrupt0 := false, corrupt1 := true }
-  let sub0 := localC1SubState outLen keyLen kcLen κ p0C1 []
-  let eb : PAKEKeyBundle := { key := [], kcS := [], kcC := [] }
-  have hinit : M.init.eval = PMF.pure ((s0, sub0) : M.State) := by
-    have hpi : ProbComp.eval (OracleComp.pi fun j =>
-        (corruptRouter ({1} : Finset (Fin 2))
-          (pakeToApakeSubProtocols outLen keyLen kcLen j κ {1})).init) = PMF.pure sub0 := by
-      rw [show (fun j => (corruptRouter ({1} : Finset (Fin 2))
-          (pakeToApakeSubProtocols outLen keyLen kcLen j κ {1})).init) =
-          (fun j => pure (sub0 j)) from funext fun j => by fin_cases j <;> rfl]
-      exact ProbComp.eval_pi_pure _
-    change ProbComp.eval ((pakeToApakeLocalHybrid true saltLen κ {1}).init >>= fun s₁ =>
-      (OracleComp.pi fun j => (corruptRouter ({1} : Finset (Fin 2))
-        (pakeToApakeSubProtocols outLen keyLen kcLen j κ {1})).init) >>=
-        fun s₂ => pure (s₁, s₂)) = _
-    rw [ProbComp.eval_bind, show ProbComp.eval
-        (pakeToApakeLocalHybrid true saltLen κ {1}).init = PMF.pure s0 from ProbComp.eval_pure _]
-    erw [PMF.pure_bind, ProbComp.eval_bind, hpi, PMF.pure_bind, ProbComp.eval_pure]
-    rfl
-  rw [exec_dummyAdversary]
-  change (M.run (stolenVerifierImpersonateEnv κ z)).eval = PMF.pure true
-  rw [Machine.eval_run_of_init_pure M (stolenVerifierImpersonateEnv κ z) hinit]
-  dsimp only [stolenVerifierImpersonateEnv]
-  uc_norm
-  rw [BitString.eval_uniformBits]
+  rw [pakeToApakeLocalProtocol, eval_exec_pakeToApakeLocal_eq_runWith]
+  unfold stolenVerifierImpersonateEnv
+  set step := realLocalStep true saltLen outLen keyLen kcLen κ {1}
+  set st0 : RealLocalState := realLocalInit κ {1}
+  have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, BitString.eval_uniformBits,
+    PMF.map_bind]
   drop_uniform with pw
-  erw [pakeToApakeLocal_C1_storePwdFile_handle saltLen outLen keyLen kcLen κ pw, PMF.bind_bind]
-  drop_uniform with salt
-  erw [PMF.bind_map]
-  drop_uniform with rw
-  erw [Function.comp_apply]
-  let cache := [(({ uid := ⟨[]⟩, salt := salt, pw := pw } : PAKEtoAPAKEHashQuery), rw)]
-  let s1 := s0.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := true }
-  let s2 := s1.setServer ⟨[]⟩ { uid := ⟨[]⟩, salt := salt }
-  let s3 := s2.setServer ⟨[]⟩ { uid := ⟨[]⟩, salt := salt, outcome := some (.key []) }
-  let p1 := p0C1.setRecord 0 ⟨[]⟩ { password := rw }
-  let p2 := p0C1.setRecord 0 ⟨[]⟩ { password := rw, status := .compromised }
-  let p3 := p0C1.setRecord 0 ⟨[]⟩ { password := rw, status := .compromised, key := some eb }
-  have h3 := localC1_party0_pure saltLen outLen keyLen kcLen κ (.compromiseFile ⟨[]⟩)
-    (s0.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := false }) s1 none
-    (localC1SubState outLen keyLen kcLen κ p0C1 cache) (by
-      simp [s1, s0, pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run,
-        PAKEtoAPAKEState.getFile, PAKEtoAPAKEState.setFile, upsertAssoc])
-  have h4 : (M.handle (.inr (.inr (.outer (.readPwdFile ⟨[]⟩))))).run
-      (s1, localC1SubState outLen keyLen kcLen κ p0C1 cache) =
-      pure (.inr (.inl (.pwdFile (some (salt, rw)))),
-        (s1, localC1SubState outLen keyLen kcLen κ p0C1 cache)) := by
-    rw [localC1_outer_run, show ((pakeToApakeLocalHybrid true saltLen κ {1}).handle
-        (.inr (.readPwdFile ⟨[]⟩))).run s1 = pure (.pwdFile (some (salt, rw)), s1) by
-      simp [s1, pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run,
-        PAKEtoAPAKEState.getFile, PAKEtoAPAKEState.setFile]]
-    erw [map_pure]
+  have hstep1 : step (.inl (0, .storePwdFile ⟨[]⟩ pw)) st0 =
+      (BitString.uniformList (saltLen κ)).bind fun salt =>
+        (BitString.uniformList (outLen κ)).map fun rw =>
+          (none,
+            ⟨st0.proto.setFile ⟨[]⟩ { salt := salt, rw := rw, compromised := false },
+              st0.pake, [({ uid := ⟨[]⟩, salt := salt, pw := pw }, rw)]⟩) := by
+    simp only [step, realLocalStep, realLocalStepParty, h01, ↓reduceIte, st0, realLocalInit,
+      PAKEtoAPAKEState.getFile, List.lookup_nil, memoize, decide_false,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.map_bind, PMF.pure_map]
     rfl
-  have h6 := localC1_sub0_pure saltLen outLen keyLen kcLen κ (.inr (.testPwd ⟨[]⟩ 0 rw)) s2 _ _ _
-    (localC1_subPAKE_pure outLen keyLen kcLen κ (.inr (.inr (.testPwd ⟨[]⟩ 0 rw)))
-      p1 p2 (.inr (.testResult true)) cache (by
-      dsimp only [corruptRouter, routeNet, fpakeBundle, fpake, IdealFunctionality.toProtocol]
-      rw [StateT.run_map]
-      simp [StateT.run, fpakeOnBackdoor, p1, p2, p0C1, PAKEState.getRecord, PAKEState.setRecord,
-        upsertAssoc, ProbOracleComp.sample_pure]))
-  have h7 := localC1_sub0_pure saltLen outLen keyLen kcLen κ (.inr (.newKey ⟨[]⟩ 0 (some eb))) s2
-    _ _ _ (localC1_subPAKE_pure outLen keyLen kcLen κ (.inr (.inr (.newKey ⟨[]⟩ 0 (some eb))))
-      p2 p3 (.inr (.keyDelivered (some { status := .compromised, completed := true }))) cache (by
-      dsimp only [corruptRouter, routeNet, fpakeBundle, fpake, IdealFunctionality.toProtocol]
-      rw [StateT.run_map]
-      simp [StateT.run, fpakeOnBackdoor, p2, p3, p0C1, PAKEState.getRecord, PAKEState.setRecord,
-        upsertAssoc, ProbOracleComp.sample_pure]))
-  have h9 := localC1_party0_pure saltLen outLen keyLen kcLen κ (.poll ⟨[]⟩) s3 s3 (some (.key []))
-    (localC1SubState outLen keyLen kcLen κ p3 cache) (by
-      simp [s3, pakeToApakeLocalHybrid, pakeToApakeCore, StateT.run,
-        PAKEtoAPAKEState.getServer, PAKEtoAPAKEState.setServer])
-  dsimp only
-  erw [h3]
-  uc_norm
-  erw [h4]
-  uc_norm
-  erw [pakeToApakeLocal_C1_serverSession_handle saltLen outLen keyLen kcLen κ salt rw cache]
-  uc_norm
-  dsimp only
-  erw [h6]
-  uc_norm
-  erw [h7]
-  uc_norm
-  erw [pakeToApakeLocal_C1_deliverClientConfirm_handle saltLen outLen keyLen kcLen κ salt rw cache]
-  uc_norm
-  erw [h9]
-  uc_norm
-  simp
+  rw [ProbOracleComp.runWith_query, hstep1, PMF.bind_bind]
+  drop_uniform with salt
+  drop_uniform with rw
+  let cache := [(({ uid := ⟨[]⟩, salt, pw } : PAKEtoAPAKEHashQuery), rw)]
+  let mk (p : PAKEtoAPAKEState) (pk : PAKEState PAKEKeyBundle) : RealLocalState := ⟨p, pk, cache⟩
+  let p0 := st0.proto.setFile ⟨[]⟩ { salt, rw, compromised := false }
+  change (ProbOracleComp.runWith step _ (mk p0 st0.pake)).bind _ = PMF.pure true
+  simp [ProbOracleComp.runWith_query, step, realLocalStep, realLocalStepParty,
+    realLocalStepOuterNet, realLocalStepSub, h01, mk, p0, st0, realLocalInit, fpakeOnInput,
+    fpakeOnBackdoor, extractBundle, PAKEtoAPAKEState.getFile, PAKEtoAPAKEState.getServer,
+    PAKEtoAPAKEState.setFile, PAKEtoAPAKEState.setServer, PAKEState.isCorrupt, PAKEState.getRecord,
+    PAKEState.setRecord, upsertAssoc, ProbComp.eval_pure]
 
 /-! ### Password-blind `C = {1}` `fapake` abstraction and ideal-world upper bound -/
 
@@ -583,18 +259,19 @@ private theorem handle_corruptRouter_fapake_C1_match (keyLen : ℕ → ℕ) (κ 
     fun hp h => hp ⟨congrArg PAKESessionKey.party h, congrArg PAKESessionKey.sid h⟩
   rcases q with ⟨i, x⟩ | bq
   · fin_cases i
-    · erw [closeEval_corruptRouter_inr_inl_notMem ({1} : Finset (Fin 2))
-        ((fapakeUniform keyLen).toProtocol κ {1}) (i := 0) (by decide)]
-      rfl
-    · erw [closeEval_corruptRouter_inr_inl_mem ({1} : Finset (Fin 2))
-        ((fapakeUniform keyLen).toProtocol κ {1}) (i := 1) (by decide)]
+    · have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
+      uc_norm! [closeEval_corruptRouter_inr_inl_notMem ({1} : Finset (Fin 2))
+        ((fapakeUniform keyLen).toProtocol κ {1}) h01]
+    · have h11 : (1 : Fin 2) ∈ ({1} : Finset (Fin 2)) := by decide
+      uc_norm! [closeEval_corruptRouter_inr_inl_mem ({1} : Finset (Fin 2))
+        ((fapakeUniform keyLen).toProtocol κ {1}) h11]
       rcases st with _ | ⟨i1, a1⟩
       all_goals
         simp [IdealFunctionality.toProtocol, fapakeUniform, fapake, StateT.run, fapakeOnInput,
           fapakeC1StateOf, APAKEState.isCorrupt, blindFapakeC1Step, ProbOracleComp.sample_pure,
           Machine.closeEval_pure]
         rfl
-  · erw [corruptRouter_handle_inr_inr, StateT.run_map, Machine.closeEval_map]
+  · uc_norm! [corruptRouter_handle_inr_inr]
     dsimp only [IdealFunctionality.toProtocol, fapakeUniform, fapake, StateT.run]
     have hpure {r0 : APAKEBackR} {st' : BlindC1State}
         (h : fapakeOnBackdoor (fun κ => BitString.uniformBits (keyLen κ)) bq
@@ -606,65 +283,47 @@ private theorem handle_corruptRouter_fapake_C1_match (keyLen : ℕ → ℕ) (κ 
           PMF.pure (.inr r0, fapakeC1StateOf κ pw st') := by
       rw [h, ProbOracleComp.sample_pure, Machine.closeEval_pure, PMF.pure_map]
     cases bq with
-    | listFiles | stealPwdFile _ | listSessions | impersonate sid _ =>
-      rcases st with _ | ⟨i1, _ | _⟩
-      all_goals
-        apply hpure
+    | listFiles | stealPwdFile _ | listSessions | impersonate _ _ =>
+      rcases st with _ | ⟨_, _ | _⟩
+      all_goals exact hpure (by
         simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.fileViews, APAKEState.sessionViews,
           APAKESessionRecord.toView, APAKEState.getRecord, List.lookup_cons,
-          beq_false_of_ne (hkeyNe (p := 1) (sid := _) (by simp)), blindFapakeC1Step]
+          beq_false_of_ne (hkeyNe (p := 1) (sid := _) (by simp)), blindFapakeC1Step])
     | readFile uid =>
-      rcases st with _ | ⟨i1, a1⟩ <;> by_cases hu : uid = ⟨[]⟩
-      all_goals
-        apply hpure
+      rcases st with _ | ⟨_, _⟩ <;> by_cases hu : uid = ⟨[]⟩
+      all_goals exact hpure (by
         simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getFile, List.lookup_cons,
-          beq_false_of_ne, blindFapakeC1Step, hu]
+          beq_false_of_ne, blindFapakeC1Step, hu])
     | offlineTestPwd uid pwGuess =>
-      rcases st with _ | ⟨i1, a1⟩ <;> by_cases hu : uid = ⟨[]⟩
-      all_goals
-        have hne : uid = ⟨[]⟩ → pwGuess ≠ pw := fun h he => hno (by simp [blindFapakeC1Step, h, he])
-        apply hpure
+      have hne : uid = ⟨[]⟩ → pwGuess ≠ pw := fun h he => hno (by simp [blindFapakeC1Step, h, he])
+      rcases st with _ | ⟨_, _⟩ <;> by_cases hu : uid = ⟨[]⟩
+      all_goals exact hpure (by
         simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getFile, List.lookup_cons,
-          beq_false_of_ne, blindFapakeC1Step, hu, hne]
-    | readSession sid p | abort sid p | newKey sid p _ =>
+          beq_false_of_ne, blindFapakeC1Step, hu, hne])
+    | readSession sid p | abort sid p | newKey sid p _ | testPwd sid p _ =>
       rcases st with _ | ⟨i1, a1⟩
-      · apply hpure
-        simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView, APAKEState.getRecord,
-          blindFapakeC1Step]
+      · exact hpure (by simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView,
+          APAKEState.getRecord, blindFapakeC1Step])
       · by_cases hp : p = 0 ∧ sid = ⟨[]⟩
         · rcases hp with ⟨rfl, rfl⟩
           cases i1 <;> cases a1
           all_goals
-            simp only [blindFapakeC1Step, and_self, ↓reduceIte]
-            apply hpure
-            simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView, APAKEState.getRecord,
-              APAKEState.setRecord, APAKESessionRecord.toView, APAKEState.freshPartnerOutcome,
-              APAKEState.isCorrupt, partner, upsertAssoc]
-        · simp only [blindFapakeC1Step, hp, ↓reduceIte]
-          apply hpure
-          simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView, APAKEState.getRecord,
-            List.lookup_cons, beq_false_of_ne (hkeyNe hp)]
-    | testPwd sid p pwGuess =>
-      have hne : st = some (false, false) → p = 0 → sid = ⟨[]⟩ → pwGuess ≠ pw := by
-        rintro rfl rfl rfl he
-        exact hno (by simp [blindFapakeC1Step, he])
-      rcases st with _ | ⟨i1, a1⟩
-      · apply hpure
-        simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getRecord, blindFapakeC1Step]
-      · by_cases hp : p = 0 ∧ sid = ⟨[]⟩
-        · rcases hp with ⟨rfl, rfl⟩
-          cases i1 <;> cases a1
-          all_goals
-            simp only [blindFapakeC1Step, and_self, ↓reduceIte]
-            apply hpure
-            simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getRecord, APAKEState.setRecord,
-              APAKEState.sessionPassword, APAKEState.getFile, upsertAssoc, beq_false_of_ne, hne]
+            dsimp only [blindFapakeC1Step] at hno ⊢
+            try simp only [and_self, ↓reduceIte] at hno ⊢
+            exact hpure (by
+              simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView, APAKEState.getRecord,
+                APAKEState.setRecord, APAKESessionRecord.toView, APAKEState.freshPartnerOutcome,
+                APAKEState.sessionPassword, APAKEState.getFile, APAKEState.isCorrupt, partner,
+                upsertAssoc, beq_false_of_ne,
+                show ∀ g : List Bool, some g ≠ some pw → g ≠ pw from fun _ h he => h (by simp [he]),
+                hno])
         · cases i1 <;> cases a1
           all_goals
-            simp only [blindFapakeC1Step, hp, ↓reduceIte]
-            apply hpure
-            simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getRecord, List.lookup_cons,
-              beq_false_of_ne (hkeyNe hp)]
+            dsimp only [blindFapakeC1Step]
+            try simp only [hp, ↓reduceIte]
+            exact hpure (by
+              simp [fapakeOnBackdoor, fapakeC1StateOf, APAKEState.getView, APAKEState.getRecord,
+                List.lookup_cons, beq_false_of_ne (hkeyNe hp)])
 
 /-- Single-step routed network/backdoor transition of `fapakeUniform` on `C = {1}`. -/
 private noncomputable def fapakeC1RealStep (keyLen : ℕ → ℕ) (κ : ℕ)
@@ -712,63 +371,45 @@ private theorem eval_exec_fapake_stolenVerifier_eq
   have hparty (x : APAKEInput) (sSi : (S κ {1}).State) (sF : APAKEState (List Bool)) :
       (M.handle (.inl (0, x))).run (mkM sSi sF) =
       pure ((fapakeOnInput 0 x sF).1, mkM sSi (fapakeOnInput 0 x sF).2) := by
-    erw [execMachine_handle_inl_of_notMem (fapakeUniform keyLen).toProtocol S κ {1}
-      (i := 0) (by decide)]
-    simp [IdealFunctionality.toProtocol, fapakeUniform, fapake, StateT.run,
-      ProbOracleComp.sample_pure]
-    rfl
+    have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
+    uc_norm! [execMachine_handle_inl_of_notMem (fapakeUniform keyLen).toProtocol S κ {1} h01,
+      IdealFunctionality.toProtocol, fapakeUniform, fapake, mkM]
   have hrunS (q : RoutedNetQ 2 APAKEInput PAKEtoAPAKELocalNetQ)
       (sS : (S κ {1}).State) (sF : APAKEState (List Bool)) :
       Machine.closeEval ((M.handle (.inr q)).run (mkM sS sF)) =
         (ProbOracleComp.runWith (fapakeC1RealStep keyLen κ) (((S κ {1}).handle q).run sS) sF).map
           fun x => (x.1.1, mkM x.1.2 x.2) := by
-    erw [execMachine_handle_inr, Machine.closeEval_map, closeEval_runFrom_liftNet]
-    rfl
+    dsimp only [M, mkM]
+    uc_norm! [execMachine_handle_inr, closeEval_runFrom_liftNet, fapakeC1RealStep]
   rw [exec, Machine.eval_run_eq_bind_closeEval]
-  have hMinit : M.init.eval =
-      (S κ {1}).init.eval.map fun sS =>
-        mkM sS { secParam := κ, serverCorrupt := false, clientCorrupt := true } := by
-    simp [M, mkM, execMachine, Machine.comp, liftAdversary, Machine.liftRight,
-      corruptRouter, IdealFunctionality.toProtocol, fapakeUniform, fapake, PMF.map]
   change M.init.eval.bind (fun st => PMF.map Prod.fst (Machine.closeEval
     (M.runFrom (stolenVerifierImpersonateEnv κ z) st))) = _
-  rw [hMinit, PMF.bind_map]
+  rw [show M.init.eval =
+      (S κ {1}).init.eval.map fun sS =>
+        mkM sS { secParam := κ, serverCorrupt := false, clientCorrupt := true } by
+    simp [M, mkM, execMachine, Machine.comp, liftAdversary, Machine.liftRight,
+      corruptRouter, IdealFunctionality.toProtocol, fapakeUniform, fapake, PMF.map], PMF.bind_map]
   refine congrArg ((S κ {1}).init.eval.bind ·) (funext fun sS => ?_)
   dsimp only [Function.comp_def, stolenVerifierImpersonateEnv]
-  uc_norm
-  rw [BitString.eval_uniformBits]
+  uc_norm! [BitString.eval_uniformBits]
   refine congrArg ((BitString.uniformList κ).bind ·) (funext fun pw => ?_)
-  have hstep23 : (fapakeOnInput 0 (.compromiseFile ⟨[]⟩)
+  uc_norm! [hparty, hrunS, show (fapakeOnInput 0 (.compromiseFile ⟨[]⟩)
       (fapakeOnInput 0 (.storePwdFile ⟨[]⟩ pw)
         { secParam := κ, serverCorrupt := false, clientCorrupt := true }).2).2 =
-      fapakeC1StateOf κ pw none := by
+      fapakeC1StateOf κ pw none by
     simp [fapakeOnInput, fapakeC1StateOf, APAKEState.isCorrupt, APAKEState.getFile,
-      APAKEState.setFile, upsertAssoc]
-  rw [hparty]
-  uc_norm
-  rw [hparty]
-  uc_norm
-  rw [hstep23, hrunS]
-  uc_norm
+      APAKEState.setFile, upsertAssoc]]
   refine congrArg ((ProbOracleComp.runWith _ _ _).bind ·) (funext fun ⟨⟨rFile, sS₁⟩, sF₁⟩ => ?_)
-  rw [hparty]
-  uc_norm
-  rcases rFile with _ | (nr | _) <;>
+  uc_norm! [hparty]
+  rcases rFile with _ | ((_ | ⟨_, rw⟩) | _ | _ | _) | _ <;>
     try solve | simp [Machine.runFrom_pure, Machine.closeEval_pure]
-  rcases nr with (_ | ⟨_, rw⟩) | _ | _ | _ <;>
-    try solve | simp [Machine.runFrom_pure, Machine.closeEval_pure]
-  uc_norm
-  rw [hrunS]
-  uc_norm
+  uc_norm! [hrunS]
   refine congrArg ((ProbOracleComp.runWith _ _ _).bind ·) (funext fun ⟨⟨_, sS₂⟩, sF₂⟩ => ?_)
-  rw [hrunS]
-  uc_norm
+  uc_norm! [hrunS]
   refine congrArg ((ProbOracleComp.runWith _ _ _).bind ·) (funext fun ⟨⟨_, sS₃⟩, sF₃⟩ => ?_)
-  rw [hrunS]
-  uc_norm
+  uc_norm! [hrunS]
   refine congrArg ((ProbOracleComp.runWith _ _ _).bind ·) (funext fun ⟨⟨_, sS₄⟩, sF₄⟩ => ?_)
-  rw [hparty]
-  uc_norm
+  uc_norm! [hparty]
 
 /-- Password-blind transition kernel for `fapakeUniform` on `C = {1}` tracking extracted password
 guesses in a watched list. -/
@@ -820,25 +461,21 @@ private theorem runWith_fapakeC1_le_blind {α : Type} (keyLen : ℕ → ℕ) (κ
       subst hrel
       by_cases hhit : (blindFapakeC1Step nq st0).2 = some pw
       · exact .inl fun r st1 ws1 hm => by
-          dsimp only [fapakeC1BlindStep] at hm
-          supp_cases hm
+          supp_cases hm [fapakeC1BlindStep]
           rw [hhit]
           exact List.mem_cons_self
-      · refine .inr ⟨fun _ => ((blindFapakeC1Step nq st0).1.2,
+      · have hst : fapakeC1RealStep keyLen κ nq (fapakeC1StateOf κ pw st0) =
+            PMF.pure ((blindFapakeC1Step nq st0).1.1,
+              fapakeC1StateOf κ pw (blindFapakeC1Step nq st0).1.2) :=
+          handle_corruptRouter_fapake_C1_match keyLen κ pw nq st0 hhit
+        refine .inr ⟨fun _ => ((blindFapakeC1Step nq st0).1.2,
             match (blindFapakeC1Step nq st0).2 with | some w => w :: ws0 | none => ws0),
-          fun r sR' hm => ?_, ?_⟩
-        · have hst := handle_corruptRouter_fapake_C1_match keyLen κ pw nq st0 hhit
-          have hm' : (r, sR') ∈ (PMF.pure
-              ((blindFapakeC1Step nq st0).1.1,
-                fapakeC1StateOf κ pw (blindFapakeC1Step nq st0).1.2)).support :=
-            hst ▸ hm
-          supp_cases hm'
-          rfl
-        · have hst := handle_corruptRouter_fapake_C1_match keyLen κ pw nq st0 hhit
-          dsimp only [fapakeC1RealStep, fapakeC1BlindStep] at hst ⊢
-          erw [hst, PMF.pure_map])
-    prog contR contB
-    (fun a sR st0 ws0 hrel hnot => by subst hrel; exact hcont a st0 ws0 hnot) hone
+          fun r sR' hm => by
+            rw [hst] at hm
+            supp_cases hm
+            rfl,
+          by simp [hst, fapakeC1BlindStep]⟩)
+    prog contR contB (fun | a, _, st0, ws0, rfl, hnot => hcont a st0 ws0 hnot) hone
     (fapakeC1StateOf κ pw st) st ws rfl
 
 /-- Password-blind transition of `BlindC1State` when honest server `0` opens session `⟨[]⟩`. -/
@@ -895,34 +532,26 @@ private theorem fapakeC1BlindChain_watched_length_le
     (wsF : List (List Bool))
     (hm : wsF ∈ (fapakeC1BlindChain S κ sS).support) :
     wsF.length ≤ 4 * pS.eval κ := by
-  dsimp only [fapakeC1BlindChain] at hm
-  supp_cases hm with ⟨⟨⟨rFile, sS₁⟩, st₁, ws₁⟩, hm₁, hrest⟩
-  have hlStep := fun q st0 w0 r st1 w1 h =>
-    (mem_support_fapakeC1BlindStep q st0 w0 r st1 w1 h).1
-  have hl₁ : ws₁.length ≤ pS.eval κ := by
-    simpa using runWith_watched_length_le fapakeC1BlindStep hlStep
-      (((S κ {1}).handle _).run sS) ((hS κ {1}).2 _ sS) none [] hm₁
-  rcases rFile with _ | (nr | _) <;>
-    try solve
-      | dsimp only [fapakeC1BlindTail] at hrest
-        supp_cases hrest
-        omega
-  rcases nr with (_ | ⟨_, rw⟩) | _ | _ | _ <;>
-    try solve
-      | dsimp only [fapakeC1BlindTail] at hrest
-        supp_cases hrest
-        omega
-  dsimp only [fapakeC1BlindTail] at hrest
-  supp_cases hrest with ⟨⟨⟨_, sS₂⟩, st₂, ws₂⟩, hm₂, hrest₂⟩
-  rcases hrest₂ with ⟨⟨⟨_, sS₃⟩, st₃, ws₃⟩, hm₃, ⟨⟨_, sS₄⟩, st₄, ws₄⟩, hm₄, rfl⟩
-  have hl₂ := runWith_watched_length_le fapakeC1BlindStep hlStep
-    (((S κ {1}).handle _).run sS₁) ((hS κ {1}).2 _ sS₁) (openBlindServerC1 st₁) ws₁ hm₂
-  have hl₃ := runWith_watched_length_le fapakeC1BlindStep hlStep
-    (((S κ {1}).handle _).run sS₂) ((hS κ {1}).2 _ sS₂) st₂ ws₂ hm₃
-  have hl₄ := runWith_watched_length_le fapakeC1BlindStep hlStep
-    (((S κ {1}).handle _).run sS₃) ((hS κ {1}).2 _ sS₃) st₃ ws₃ hm₄
-  dsimp only
-  omega
+  supp_cases hm [fapakeC1BlindChain] with ⟨⟨⟨rFile, sS₁⟩, st₁, ws₁⟩, hm₁, hrest⟩
+  have hl {q s st w a st' w'}
+      (h : (a, (st', w')) ∈ (ProbOracleComp.runWith fapakeC1BlindStep (((S κ {1}).handle q).run s)
+        (st, w)).support) : w'.length ≤ w.length + pS.eval κ :=
+    runWith_watched_length_le fapakeC1BlindStep
+      (fun q st0 w0 r st1 w1 hm => (mem_support_fapakeC1BlindStep q st0 w0 r st1 w1 hm).1)
+      (((S κ {1}).handle q).run s) ((hS κ {1}).2 q s) st w h
+  have hl₁ : ws₁.length ≤ pS.eval κ := by simpa using hl hm₁
+  rcases rFile with _ | ((_ | ⟨_, rw⟩) | _ | _ | _) | _
+  case inr.inl.pwdFile.some =>
+    supp_cases hrest [fapakeC1BlindTail] with
+      ⟨⟨⟨_, sS₂⟩, st₂, ws₂⟩, hm₂, ⟨⟨_, sS₃⟩, st₃, ws₃⟩, hm₃, ⟨⟨_, sS₄⟩, st₄, ws₄⟩, hm₄, rfl⟩
+    have := hl hm₂
+    have := hl hm₃
+    have := hl hm₄
+    dsimp only at *
+    omega
+  all_goals
+    supp_cases hrest [fapakeC1BlindTail]
+    omega
 
 /-- Per-password coupling: for every fixed password `pw`, the four-activation real execution of
 `stolenVerifierImpersonateEnv` against `fapakeUniform` on `C = {1}` outputs `true` with probability
@@ -957,32 +586,25 @@ private theorem fapakeC1_real_le_blindChain
     ((fapakeC1BlindChain S κ sS).bind fun ws =>
       if pw ∈ ws then PMF.pure true else PMF.pure false) true := by
   intro qFile qTest qNewKey qDeliv
-  let chk (ws : List (List Bool)) : PMF Bool :=
-    if pw ∈ ws then PMF.pure true else PMF.pure false
-  have hstep : ∀ q' (cR : (S κ {1}).State → APAKEState (List Bool) → PMF Bool)
-      (cB : (S κ {1}).State → BlindC1State → List (List Bool) → PMF Bool),
-      (∀ s' st' ws', cR s' (fapakeC1StateOf κ pw st') true ≤ cB s' st' ws' true) →
-      (∀ s' st' ws', pw ∈ ws' → cB s' st' ws' true = 1) →
-      (∀ s' st' ws',
-        ((ProbOracleComp.runWith (fapakeC1RealStep keyLen κ) (((S κ {1}).handle q').run s')
-          (fapakeC1StateOf κ pw st')).bind fun ⟨⟨_, s1⟩, sF1⟩ => cR s1 sF1) true ≤
-        ((ProbOracleComp.runWith fapakeC1BlindStep (((S κ {1}).handle q').run s')
-          (st', ws')).bind fun ⟨⟨_, s1⟩, st1, ws1⟩ => cB s1 st1 ws1) true) ∧
-      (∀ s' st' ws', pw ∈ ws' →
-        ((ProbOracleComp.runWith fapakeC1BlindStep (((S κ {1}).handle q').run s')
-          (st', ws')).bind fun ⟨⟨_, s1⟩, st1, ws1⟩ => cB s1 st1 ws1) true = 1) := by
-    intro q' cR cB hle hone
-    refine ⟨fun s' st' ws' => runWith_fapakeC1_le_blind keyLen κ pw _ st' ws' _ _
-        (fun ⟨_, s1⟩ st1 ws1 _ => hle s1 st1 ws1) (fun ⟨_, s1⟩ st1 ws1 h => hone s1 st1 ws1 h),
-      fun s' st' ws' hmem => runWith_bind_eq_one_of_mem pw fapakeC1BlindStep
+  let chk (ws : List (List Bool)) : PMF Bool := if pw ∈ ws then PMF.pure true else PMF.pure false
+  have hstep (q') (cR : (S κ {1}).State → APAKEState (List Bool) → PMF Bool)
+      (cB : (S κ {1}).State → BlindC1State → List (List Bool) → PMF Bool)
+      (hle : ∀ s' st' ws', cR s' (fapakeC1StateOf κ pw st') true ≤ cB s' st' ws' true)
+      (hone : ∀ s' st' ws', pw ∈ ws' → cB s' st' ws' true = 1) :=
+    And.intro
+      (fun s' st' ws' => runWith_fapakeC1_le_blind keyLen κ pw (((S κ {1}).handle q').run s')
+        st' ws' (fun x => cR x.1.2 x.2) (fun x => cB x.1.2 x.2.1 x.2.2)
+        (fun a st1 ws1 _ => hle a.2 st1 ws1) (fun a st1 ws1 h => hone a.2 st1 ws1 h))
+      (fun s' st' ws' hmem => runWith_bind_eq_one_of_mem pw fapakeC1BlindStep
         (fun nq s0 w0 r s1 w1 hm h => (mem_support_fapakeC1BlindStep nq s0 w0 r s1 w1 hm).2 pw h)
-        _ (fun ⟨_, s1⟩ st1 ws1 h => hone s1 st1 ws1 h) _ st' ws' hmem⟩
+        (fun x => cB x.1.2 x.2.1 x.2.2) (fun a st1 ws1 h => hone a.2 st1 ws1 h)
+        (((S κ {1}).handle q').run s') st' ws' hmem)
   let r4 (s' : (S κ {1}).State) (sF : APAKEState (List Bool)) : PMF Bool :=
     (ProbOracleComp.runWith (fapakeC1RealStep keyLen κ) (((S κ {1}).handle qDeliv).run s') sF).bind
-      fun ⟨_, sF₄⟩ => PMF.pure (decide ((fapakeOnInput 0 (.poll ⟨[]⟩) sF₄).1 = some (.key [])))
+      fun x => PMF.pure (decide ((fapakeOnInput 0 (.poll ⟨[]⟩) x.2).1 = some (.key [])))
   let r3 (s' : (S κ {1}).State) (sF : APAKEState (List Bool)) : PMF Bool :=
     (ProbOracleComp.runWith (fapakeC1RealStep keyLen κ) (((S κ {1}).handle qNewKey).run s') sF).bind
-      fun ⟨⟨_, s1⟩, sF1⟩ => r4 s1 sF1
+      fun x => r4 x.1.2 x.2
   have h4 := hstep qDeliv
     (fun _ sF => PMF.pure (decide ((fapakeOnInput 0 (.poll ⟨[]⟩) sF).1 = some (.key []))))
     (fun _ _ ws => chk ws)
@@ -1001,15 +623,13 @@ private theorem fapakeC1_real_le_blindChain
     runWith_fapakeC1_le_blind keyLen κ pw (((S κ {1}).handle qFile).run sS) none [] _
       (fun ⟨⟨rFile, sS₁⟩, st₁, ws₁⟩ => (fapakeC1BlindTail S κ rFile sS₁ st₁ ws₁).bind chk)
       (fun ⟨rFile, sS₁⟩ st₁ ws₁ _ => by
-        rcases rFile with _ | (nr | _) <;> try solve | simp
-        rcases nr with (_ | ⟨_, rw⟩) | _ | _ | _ <;> try solve | simp
+        rcases rFile with _ | ((_ | ⟨_, rw⟩) | _ | _ | _) | _ <;> try solve | simp
         dsimp only [fapakeC1BlindTail]
         rw [hserver st₁]
         simp only [pmf_norm]
         exact (h2 rw).1 sS₁ (openBlindServerC1 st₁) ws₁)
       (fun ⟨rFile, sS₁⟩ st₁ ws₁ hmem => by
-        rcases rFile with _ | (nr | _) <;> try solve | simp [fapakeC1BlindTail, chk, hmem]
-        rcases nr with (_ | ⟨_, rw⟩) | _ | _ | _ <;>
+        rcases rFile with _ | ((_ | ⟨_, rw⟩) | _ | _ | _) | _ <;>
           try solve | simp [fapakeC1BlindTail, chk, hmem]
         dsimp only [fapakeC1BlindTail]
         simp only [pmf_norm]
@@ -1062,13 +682,8 @@ theorem advantage_pakeToApakeLocal_stolenVerifier_ge
     ennreal_to_nnreal [Game.succProbability] using
       eval_exec_fapake_stolenVerifier_le keyLen S hS κ z
   rw [advantage, eval_exec_pakeToApakeLocal_stolenVerifier, Game.advantage_pure_true_left]
-  calc
-    (1 : ℝ≥0) = Game.failProbability (exec (fapakeUniform keyLen).toProtocol S {1}
-        stolenVerifierImpersonateEnv κ z).eval +
-      Game.succProbability (exec (fapakeUniform keyLen).toProtocol S {1}
-        stolenVerifierImpersonateEnv κ z).eval := by
-      rw [add_comm, Game.succProbability_add_failProbability]
-    _ ≤ _ := add_le_add_right hsucc _
+  exact ((Game.succProbability_add_failProbability _).symm.trans (add_comm _ _)).trans_le
+    (add_le_add_right hsucc _)
 
 /-- **Stolen-verifier client-to-server separation:** bare salted-hash `pakeToApakeLocalProtocol`
 without asymmetric client authentication does not UC-realize unmodified `fapakeUniform`. -/
@@ -1084,10 +699,9 @@ theorem not_realizes_pakeToApakeLocal_fapake
       negligible_inv_two_pow_of_eventually_le (Filter.Eventually.of_forall fun _ => le_rfl)
     simpa only [Polynomial.eval_mul, Polynomial.eval_ofNat, mul_one_div] using (by negligible :
       Negligible (fun κ => (((4 * pS).eval κ : ℕ) : ℝ≥0) * ((1 : ℝ≥0) / (2 : ℝ≥0) ^ κ)))
-  refine not_negligible_of_eventually_ge one_ne_zero (Filter.Eventually.of_forall fun κ => ?_)
-    (hν.add hpoly)
-  have ha := hadv {1} stolenVerifierImpersonateEnv stolenVerifierImpersonateEnv_polyBounded κ []
-  exact (advantage_pakeToApakeLocal_stolenVerifier_ge saltLen outLen keyLen kcLen S hS κ []).trans
-    (by dsimp only [Pi.add_apply]; gcongr)
+  refine not_negligible_of_eventually_ge one_ne_zero (Filter.Eventually.of_forall fun κ =>
+    (advantage_pakeToApakeLocal_stolenVerifier_ge saltLen outLen keyLen kcLen S hS κ []).trans
+      (add_le_add_left (hadv {1} stolenVerifierImpersonateEnv
+        stolenVerifierImpersonateEnv_polyBounded κ []) _)) (hν.add hpoly)
 
 end Cslib.Crypto.Protocols.UC.PAKEtoAPAKE

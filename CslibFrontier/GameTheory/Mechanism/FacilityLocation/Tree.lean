@@ -62,7 +62,8 @@ strengthening is not stated in the source, whose Theorem 1 concerns individual s
 
 public section
 
-open SimpleGraph SimpleGraph.MetricGraph
+open SimpleGraph SimpleGraph.MetricGraph Cslib.ForMathlib.SimpleGraph.MetricGraph
+open Cslib.ForMathlib.Function (update_induction)
 
 namespace Cslib.GameTheory.FacilityLocation
 
@@ -449,7 +450,7 @@ private lemma pareto_branch [MeasurableSpace (MetricGraph W)] [OpensMeasurableSp
     exists_mem_interval_dist_eq y v₀ ⟨hr_pos.le, hr_le_r0.trans hr₀_le⟩
   have hp_ne_y : p ≠ y := fun h => by rw [h, _root_.dist_self] at hp_dist; linarith
   have hfp : f (fun _ => p) = y := by
-    refine Function.update_induction (P := fun z => f z = y) (y := fun _ => p) rfl ?_
+    refine update_induction (P := fun z => f z = y) (y := fun _ => p) rfl ?_
     intro z _ hfz i₀ hi₀_eq _
     let z' := Function.update z i₀ p
     have hle_p : dist p (f z') ≤ dist y p := by
@@ -964,8 +965,8 @@ private lemma proj_removeBranch_of_branchInvOn
         have hw₁₂ : w₁ ≠ w₂ := fun h => hy'_S1.2 (h ▸ hπy'_br)
         obtain ⟨T, hT3, hT_mem⟩ := hdeg3
         obtain ⟨w₃, hw₃⟩ : ((T.erase w₁).erase w₂).Nonempty := Finset.card_pos.mp (by
-          have := Finset.pred_card_le_card_erase (s := T) (a := w₁)
-          have := Finset.pred_card_le_card_erase (s := T.erase w₁) (a := w₂)
+          have := Finset.card_sub_one_le_card_erase (s := T) (a := w₁)
+          have := Finset.card_sub_one_le_card_erase (s := T.erase w₁) (a := w₂)
           omega)
         obtain ⟨hw₃_ne2, hw₃_ne1, hw₃_T⟩ : w₃ ≠ w₂ ∧ w₃ ≠ w₁ ∧ w₃ ∈ T := by
           simpa only [Finset.mem_erase] using hw₃

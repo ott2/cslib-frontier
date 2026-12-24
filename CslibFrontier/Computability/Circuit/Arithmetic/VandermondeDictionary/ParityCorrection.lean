@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.VandermondeDictionary.Exterior
 public import CslibFrontier.Computability.Circuit.Arithmetic.VandermondeDictionary.NoPorts
-public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Price.Placed
+public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Price.Weighted
 public import Mathlib.Algebra.CharP.Two
 
 /-!
@@ -33,16 +33,23 @@ Each exterior sector `Ω_{h,p}(C)` is, site by site, a restriction of the produc
 sign tensor `Σ` (one leg of the parity words at each site) and the sector `[T_C^{⊗h}]_w` with
 `w l = θ l p l`: project each slot onto the words of degree `p l`, match the parity word, and
 multiply by the sign of the site's own word. This is the identity
-`Matrix.exteriorForm_eq_sites`. The tensor `Σ` costs at most `d h log 2`: it costs nothing with
+`Cslib.ForMathlib.Matrix.exteriorForm_eq_sites`. The tensor `Σ` costs at most `d h log 2`: it
+costs nothing with
 all legs at `o`, and moving each leg by at most one costs `log 2^h`.
 
 **A step, not Lemma 15.** The prices are those of any `Cslib.PartyTensor.PricedSpace`: a spectral
 point and a scale for each finite placement, with prices invariant under grouping legs and adding
-one-dimensional slots, and wires costing at most their length. The spectral spaces of
-[OpenAI2026HamiltonianPermanent, Section 2.1] give priced spaces, but that construction, and in
-particular the priced cones of the manuscript as priced spaces, is not formalized; so these
-theorems are steps toward Lemma 15, which remains open under #8623. Within them, the sites need
-only be within distance one of a common point, and the rank of `C` is not used.
+one-dimensional slots, and wires costing at most their length. The library's spectral spaces are
+priced spaces (`Cslib.PartyTensor.SpectralSpace.toPricedSpace`), and
+`Cslib.Circuits.exists_vandermonde_minorPrice` applies `exteriorValue_le_weightedPrice_add` to
+them at the unit sites of a site cone. This is the parity correction of the library's no-ports
+route: `CslibFrontier.Computability.Circuit.Arithmetic.VandermondeDictionary.ConeSources` uses it
+on the padded cones of lamp sources, whose spectral spaces
+`CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.FieldNoPorts` supplies over a field
+without library field ports. The priced cones of the manuscript are defined with the additive
+spectral points of [OpenAI2026HamiltonianPermanent, Section 2.1]; that they are priced spaces is
+not formalized, so Lemma 15 as stated there remains open under #8623. Within these theorems, the
+sites need only be within distance one of a common point, and the rank of `C` is not used.
 
 ## Main definitions
 
@@ -52,6 +59,8 @@ only be within distance one of a common point, and the rank of `C` is not used.
 * `Cslib.Circuits.exteriorValue`: the exterior value `λ_ext(C; y, θ)`.
 
 ## Main results
+
+* `Cslib.Circuits.legBound_binaryWeights` computes the binary leg cost at positive distance.
 
 * `Cslib.Circuits.exteriorValue_le_weightedPrice_add`: the inequality of Lemma 15 in priced spaces.
 * `Cslib.Circuits.exteriorValue_le_weightedPrice_of_charTwo`: its characteristic-two form, for any
@@ -70,6 +79,8 @@ public section
 namespace Cslib.Circuits
 
 open Finset Cslib.PartyTensor Matrix
+open Cslib.ForMathlib.Matrix (exteriorForm exteriorForm_eq_neg_one_pow_mul_prod
+  exteriorForm_eq_sites)
 
 variable {K : Type} [Field K] {X : Type*} [PseudoMetricSpace X] {k n d a : ℕ}
 
@@ -84,12 +95,21 @@ variable {K : Type} [Field K] {X : Type*} [PseudoMetricSpace X] {k n d a : ℕ}
 @[expose] def binaryWeights (θ : Fin n → ℝ) (l : Fin n) (b : Bool) : ℝ :=
   if b then θ l else 0
 
+/-- The binary leg bound at positive distance is the transport cost at the leg's bias. -/
+theorem legBound_binaryWeights (θ : Fin n → ℝ) (i : Fin n) {r : ℝ} (hr : 0 < r) :
+    PricedSpace.legBound r (univ : Finset Bool) univ_nonempty (binaryWeights θ i) =
+      Real.transportCost r (θ i) := by
+  rw [PricedSpace.legBound, ite_eq_left hr]
+  change r * Real.log (∑ b : Bool, Real.exp (binaryWeights θ i b / r)) = _
+  rw [Fintype.sum_bool]
+  simp [binaryWeights, Real.transportCost, Real.softplus, add_comm]
+
 /-- The exterior sector `Ω_{h,p}(C)`: the exterior form on the words of `h` letters, with `p l`
 letters `1` in the word of the column `l`. -/
 @[expose] noncomputable def exteriorSector (C : Matrix (Fin k) (Fin n) K) (h : ℕ)
     (p : Fin n → ℕ) : PartyTensor K (Fin n) where
   Index _ := Fin h → Bool
-  entry x := if ∀ l, (univ.filter fun e => x l e).card = p l then C.exteriorForm h x else 0
+  entry x := if ∀ l, (univ.filter fun e => x l e).card = p l then exteriorForm C h x else 0
 
 /-- The *exterior value* `λ_ext(C; y, θ)` [OpenAI2026HamiltonianPermanent, Equation (8.1)]: the
 supremum over `h ≥ 1` and the degrees `p` of `(H(Ω_{h,p}(C); y) + ∑ l, θ l p l) / h`, over the
@@ -243,10 +263,11 @@ private theorem price_exteriorSector_le (P : PricedSpace K X) (C : Matrix (Fin k
   exact ⟨_, hz, bound⟩
 
 /-- **A step toward Lemma 15** [Anonymous, Lemma 15][Anonymous2026MonotoneCNF], in priced spaces.
-This is not Lemma 15 itself, which is stated for unit sites of a priced cone: that priced cones are
-priced spaces is not formalized. With the slots of site `i` placed at `u i`, within distance one of
-`o`, and any biases `θ`, the exterior value is at most the weighted price of the minor table plus
-`d log 2`. -/
+This is not Lemma 15 itself, which is stated for unit sites of the manuscript's priced cones: that
+those cones are priced spaces is not formalized. With the slots of site `i` placed at `u i`, within
+distance one of `o`, and any biases `θ`, the exterior value is at most the weighted price of the
+minor table plus `d log 2`. Through `Cslib.PartyTensor.SpectralSpace.toPricedSpace` it applies to
+the library's spectral spaces, as in `Cslib.Circuits.exists_vandermonde_minorPrice`. -/
 theorem exteriorValue_le_weightedPrice_add (P : PricedSpace K X)
     (C : Matrix (Fin k) (Fin (d * a)) K) (u : Fin d → X) (o : X) (hu : ∀ i, dist (u i) o ≤ 1)
     (θ : Fin (d * a) → ℝ) :

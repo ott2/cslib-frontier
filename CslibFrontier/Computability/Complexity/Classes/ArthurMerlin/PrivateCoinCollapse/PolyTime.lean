@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PrivateCoinCollapse.Exec
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PrivateCoinCollapse.ProductBounds
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PrivateCoinCollapse.Completeness
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.PrivateCoinCollapse.Soundness
@@ -46,9 +47,6 @@ All definitions and theorems in this module are original formalizations.
 * `Cslib.Complexity.PrivateCoinCollapse.mem_AM_inter_coAM_of_polyTimeSpecFamily`: simultaneous
   `L ∈ AM enc ∩ coAM enc`.
 -/
-
-set_option autoImplicit false
-set_option relaxedAutoImplicit false
 
 public section
 

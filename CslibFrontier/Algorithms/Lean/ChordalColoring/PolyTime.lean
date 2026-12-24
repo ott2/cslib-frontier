@@ -42,6 +42,8 @@ namespace Cslib.Algorithms.Lean.ChordalColoring
 
 open SimpleGraph Cslib.ForMathlib.SimpleGraph Cslib.Complexity
   Cslib.Algorithms.Lean.LexBFS Turing.MultiTapeTM
+open Cslib.ForMathlib.Finset (firstMissing firstMissing_lt firstMissing_notMem
+  mem_of_lt_firstMissing)
 
 attribute [local instance 2000] LinearOrder.toDecidableLT
 
@@ -120,21 +122,21 @@ theorem lexBFSGraph_eq (G : Graph) :
   exact congrArg SearchState.visited h
 
 private def unusedColor (l : List ℕ) : ℕ :=
-  Finset.firstMissing l.length l.toFinset
+  firstMissing l.length l.toFinset
 
 private theorem unusedColor_eq (l : List ℕ) :
-    unusedColor l = Finset.firstMissing l.toFinset.card l.toFinset := by
+    unusedColor l = firstMissing l.toFinset.card l.toFinset := by
   unfold unusedColor
-  have h₁ := Finset.firstMissing_notMem l.toFinset_card_le
-  have h₂ := Finset.firstMissing_notMem (le_refl l.toFinset.card)
+  have h₁ := firstMissing_notMem l.toFinset_card_le
+  have h₂ := firstMissing_notMem (le_refl l.toFinset.card)
   apply Nat.le_antisymm
   · by_contra h
-    exact h₂ (Finset.mem_of_lt_firstMissing (Nat.lt_of_not_ge h))
+    exact h₂ (mem_of_lt_firstMissing (Nat.lt_of_not_ge h))
   · by_contra h
-    exact h₁ (Finset.mem_of_lt_firstMissing (Nat.lt_of_not_ge h))
+    exact h₁ (mem_of_lt_firstMissing (Nat.lt_of_not_ge h))
 
 private theorem unusedColor_le_length (l : List ℕ) : unusedColor l ≤ l.length :=
-  Nat.le_of_lt_succ (Finset.firstMissing_lt _ _)
+  Nat.le_of_lt_succ (firstMissing_lt _ _)
 
 private def colorStep (G : Graph) (acc : List (ℕ × ℕ)) (v : ℕ) : List (ℕ × ℕ) :=
   (v, unusedColor ((acc.filter fun e => G.adjBool v e.1).map Prod.snd)) :: acc
@@ -146,7 +148,8 @@ private theorem foldl_colorStep (G : Graph) {σ : List ℕ} (hnd : σ.Nodup) :
   | cons v rest ih =>
     obtain ⟨hv, hnd⟩ := List.nodup_cons.mp hnd
     rw [List.reverse_cons, List.foldl_append, ih hnd, List.foldl_cons, List.foldl_nil, colorStep,
-      List.map_cons, GreedyColoring.greedy, Function.update_self, List.filter_map, List.map_map]
+      List.map_cons, GreedyColoring.greedy_cons, Function.update_self, List.filter_map,
+      List.map_map]
     have hset : ((rest.filter (G.adjBool v)).map
         (GreedyColoring.greedy G.adjBool rest)).toFinset =
         (rest.toFinset.filter fun w => G.adjBool v w).image
@@ -375,7 +378,7 @@ private theorem computableInPolyTime_lexBFSGraph_comp {γ : Type} {enc : γ ↪ 
 
 private theorem computableInPolyTime_unusedColor :
     ComputableInPolyTime unusedColor (encList encNat) encNat := by
-  unfold unusedColor Finset.firstMissing
+  unfold unusedColor firstMissing
   simp only [List.mem_toFinset]
   have hr : ComputableInPolyTime (fun l : List ℕ => List.range (l.length + 1)) (encList encNat)
       (encList encUnary) := by fun_prop

@@ -42,8 +42,8 @@ The proof has four steps.
    polar coordinates, to two arcs of total length `4 arctan k`, so it has probability
    `(2 / π) arctan k`. Rescaling, `|U| ≤ |V|` has probability `(2 / π) arctan (‖v - u‖ / ‖u + v‖)`
    (`measureReal_stdGaussian_mem_uIoc_le_arctan`).
-4. *The half-angle formula* (`InnerProductGeometry.angle_eq_two_mul_arctan`). For vectors of equal
-   norm at angle `θ < π`, the ratio `‖v - u‖ / ‖u + v‖` is `tan (θ / 2)`.
+4. *The half-angle formula* (`Cslib.ForMathlib.InnerProductGeometry.angle_eq_two_mul_arctan`). For
+   vectors of equal norm at angle `θ < π`, the ratio `‖v - u‖ / ‖u + v‖` is `tan (θ / 2)`.
 
 For Sheppard's formula, outside the null event `⟪v, X⟫ = 0`, `⟪u, X⟫` and `⟪v, X⟫` have the same
 sign exactly when `⟪u, X⟫` and `⟪-v, X⟫` differ in sign, so Sheppard's bound at angle
@@ -72,6 +72,10 @@ The event that `t` lies between `x` and `y`, the lower one strictly below `t`, i
 public section
 
 open MeasureTheory Real Set
+open Cslib.ForMathlib.InnerProductGeometry (angle_eq_two_mul_arctan)
+open Cslib.ForMathlib.ProbabilityTheory
+  (gaussianReal_map_sqrt_mul integral_Ioi_planarGaussianRadialWeight
+    measureReal_prod_gaussianReal_polar planarGaussianRadialWeight)
 open scoped NNReal ENNReal RealInnerProductSpace Interval
 
 namespace ProbabilityTheory
@@ -156,12 +160,6 @@ theorem gaussianReal_prod_setOf_abs_le_mul_abs {k : ℝ} (hk : 0 ≤ k) :
   simp only [zero_pow two_ne_zero, neg_zero, zero_div, exp_zero, mul_one]
   field_simp [pi_ne_zero]
   ring
-
-/-- `gaussianReal 0 s` is the image of the standard Gaussian under `x ↦ √s x`. -/
-private theorem gaussianReal_map_sqrt_mul (s : ℝ≥0) :
-    (gaussianReal 0 1).map (fun x => √(s : ℝ) * x) = gaussianReal 0 s := by
-  rw [gaussianReal_map_const_mul, mul_zero]
-  exact congrArg (gaussianReal 0) (NNReal.eq (by simp))
 
 /-- **The planar angle law for any variances.** For independent centered Gaussians `X` and `Y`
 of variances `s ≠ 0` and `r`, the event `|X| ≤ k |Y|` has probability
@@ -255,7 +253,7 @@ theorem measureReal_stdGaussian_mem_uIoc_le_angle {u v : E} (huv : ‖u‖ = ‖
         ofPred_false, measureReal_empty]
       exact div_nonneg (InnerProductGeometry.angle_nonneg _ _) pi_pos.le
     · simp [eq_neg_of_add_eq_zero_right hne, InnerProductGeometry.angle_self_neg_of_ne_zero hu]
-  · rw [InnerProductGeometry.angle_eq_two_mul_arctan huv hne]
+  · rw [angle_eq_two_mul_arctan huv hne]
     exact (measureReal_stdGaussian_mem_uIoc_le_arctan huv hne t).trans_eq (by ring)
 
 /-- If `0` does not lie between `x` and `y ≠ 0`, it lies between `x` and `-y`. -/

@@ -19,10 +19,10 @@ import tomllib
 
 try:
     from check_progress import run_logged
-    from ci.select_checks import is_subtree_agents_md, prose_path
+    from ci.select_checks import is_bib_path, is_subtree_agents_md, prose_path
 except ModuleNotFoundError:
     from scripts.check_progress import run_logged
-    from scripts.ci.select_checks import is_subtree_agents_md, prose_path
+    from scripts.ci.select_checks import is_bib_path, is_subtree_agents_md, prose_path
 
 
 class FullCheck(Exception):
@@ -125,7 +125,7 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-# An import line as `lake exe mk_all` writes it, with no comment or other text.
+# A plain import line in a library root aggregate, with no comment or other text.
 AGGREGATE_IMPORT = re.compile(r"(?:public )?import ([A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*)")
 
 
@@ -322,8 +322,11 @@ def source_modules(root: Path) -> tuple[dict[str, str], set[str], set[str]]:
         roots.add(name)
         if not globbed:
             aggregates.add(name)
-            if set(library) == {"name"} and (explicit_defaults is None or name in explicit_defaults):
-                default_plain_roots.add(name)
+        if (
+            (not globbed and set(library) == {"name"})
+            or (globbed and set(library) <= {"name", "roots", "globs"})
+        ) and (explicit_defaults is None or name in explicit_defaults):
+            default_plain_roots.add(name)
         for path in [*([] if globbed else [aggregator]), *sorted(directory.rglob("*.lean"))]:
             if path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
                 raise FullCheck("symlinked source file is outside quick-check scope")
@@ -413,7 +416,7 @@ def lint_scope(root: Path, aggregates: set[str], affected: set[str],
 def mixed_prose(path: str) -> bool:
     # The shell preflight checks manual pages. The assumptions inventory also has a whole-library
     # compiled checker, so leave changes to it on the full route.
-    return (prose_path(path) or path == "references.bib"
+    return (prose_path(path) or is_bib_path(path)
             or (re.fullmatch(r"manual/(?:[a-z][a-z0-9-]*/)?[A-Za-z0-9_-]+\.md", path) is not None
                 and path != "manual/programs-crypto-and-probability/assumptions.md"))
 
@@ -775,7 +778,8 @@ def _git_changed_entries(root: Path, base: str) -> tuple[list[tuple[str, str]], 
 
 def _is_metadata_prose(path: str) -> bool:
     return (
-        path in {"references.bib", "ROADMAP.md", "AGENTS.md"}
+        is_bib_path(path)
+        or path in {"ROADMAP.md", "AGENTS.md"}
         or path.startswith("roadmap/")
         or is_subtree_agents_md(path)
     )
@@ -858,12 +862,19 @@ def make_plan(root: Path, base_ref: str = "origin/main", parser=None, *,
         (label, [base if part == "{base}" else part for part in command])
         for path, (label, command) in POST_BUILD_DATA_CHECKS.items() if path in changed_paths
     ]
-    if "references.bib" in prose and not lint_only:
+    status_by_path = {path: status for status, path in changes}
+    bib_prose = sorted(p for p in prose if is_bib_path(p))
+    if bib_prose and not lint_only:
         # Removed or edited entries can break existing compiled inventories. Limit the local
-        # route to inserting lines, the common case when a paper is cited for the first time.
-        new_lines = iter((root / "references.bib").read_text().splitlines())
-        if not all(line in new_lines for line in git(root, "show", f"{base}:references.bib").splitlines()):
-            raise FullCheck("existing bibliography entries changed")
+        # route to inserting lines (or adding a new `bib/*.bib` shard), the common case when a
+        # paper is cited for the first time.
+        for bib_path in bib_prose:
+            if status_by_path.get(bib_path) == "A":
+                continue
+            new_lines = iter((root / bib_path).read_text().splitlines())
+            if not all(line in new_lines
+                       for line in git(root, "show", f"{base}:{bib_path}").splitlines()):
+                raise FullCheck("existing bibliography entries changed")
         checks.append(("documentation configuration and bibliography",
                        [sys.executable, "-B", "scripts/check_docs.py", "--config-only"]))
     changed_inputs = {path for _, path in changes if path in needed_inputs}
@@ -935,7 +946,7 @@ def make_plan(root: Path, base_ref: str = "origin/main", parser=None, *,
         changed.add(by_path[path])
     added = {by_path[path] for status, path in changes if status == "A"}
     for aggregate in sorted(changed & aggregates):
-        # `lake exe mk_all` adds an import line for each new module (and in `--lint-only`, drops
+        # Adding a module updates only its import line in a root aggregate (and in `--lint-only`, drops
         # imports of deleted modules). The aggregate stays in `changed`, so its importing clients
         # are built; any other edit falls back.
         if not only_updates_imports(git(root, "show", f"{base}:{modules[aggregate]}"),
@@ -1066,7 +1077,14 @@ def run_check(root: Path, command: list[str], label: str, *, progress: bool = Fa
 
 
 def _run_full_lake_lint(root: Path) -> int:
-    """Run whole-library `lake lint` plus any non-default `EXTRA_LINT_MODULES` present in `root`."""
+    """Run whole-library Batteries linting via `scripts/run_linter.py` (or `lake lint` fallback)."""
+    wrapper = root / "scripts" / "run_linter.py"
+    if (
+        wrapper.is_file()
+        and (root / "CslibFrontier").is_dir()
+        and not (root / "CslibFrontier.lean").is_file()
+    ):
+        return subprocess.run([sys.executable, "-B", str(wrapper)], cwd=root).returncode
     status = subprocess.run(["lake", "lint"], cwd=root).returncode
     if status:
         return status
@@ -1169,7 +1187,7 @@ def _run_advisory(root: Path, command: list[str], label: str) -> None:
 
 
 def run_pre_pr(root: Path, base_ref: str = "origin/main") -> int:
-    """Run fast changed-file hygiene, proof-length, duplication, dead-code, and mk_all checks."""
+    """Run fast changed-file hygiene, proof-length, duplication, and dead-code checks."""
     try:
         base = _resolve_merge_base(root, base_ref)
         changes, untracked = _git_changed_entries(root, base)
@@ -1177,7 +1195,6 @@ def run_pre_pr(root: Path, base_ref: str = "origin/main") -> int:
         print(f"Pre-PR check cannot resolve changes: {error}", file=sys.stderr, flush=True)
         return 1
 
-    any_lean_changed = any(p.endswith(".lean") for _, p in changes)
     lean_changed = [p for status, p in changes if status != "D" and p.endswith(".lean")]
     hygiene_paths = sorted(p for p in lean_changed if p.startswith(HYGIENE_ROOTS))
     frontier_paths = sorted(p for p in lean_changed if p.startswith(RATCHET_ROOT))
@@ -1186,7 +1203,6 @@ def run_pre_pr(root: Path, base_ref: str = "origin/main") -> int:
     build_dir = root / ".lake/build/lib/lean"
     has_packages = (root / ".lake/packages").is_dir()
     frontier_bin = _has_fresh_tool(root, ".lake/build/bin/frontier_lint", "scripts/FrontierLint.lean")
-    mk_all_bin = _has_fresh_tool(root, ".lake/build/bin/mk_all", "scripts/MkAll.lean")
 
     print(f"Pre-PR check against merge base {base}; {len(lean_changed)} changed Lean file(s).", flush=True)
     status = 0
@@ -1200,14 +1216,6 @@ def run_pre_pr(root: Path, base_ref: str = "origin/main") -> int:
         status |= run_check(root, hygiene_cmd, "source hygiene (changed files)")
     else:
         print("skip  source hygiene (no changed Lean or metadata files)", flush=True)
-
-    if any_lean_changed:
-        if has_packages and mk_all_bin is not None:
-            status |= run_check(root, ["lake", "env", str(mk_all_bin), "--check"], "mk_all --check")
-        else:
-            print("skip  mk_all --check (.lake/packages or current .lake/build/bin/mk_all missing)", flush=True)
-    else:
-        print("skip  mk_all --check (no changed .lean files)", flush=True)
 
     if lean_changed:
         status |= run_check(
@@ -1262,8 +1270,8 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     args.add_argument("--focused", action="store_true",
                       help="defer unedited global test leaves to CI and exit 3 on unsupported changes")
     args.add_argument("--pre-pr", action="store_true",
-                      help="run fast changed-file hygiene, proof-length, duplication, dead-code, and "
-                           "mk_all self-checks before opening a PR (never falls back to full build)")
+                      help="run fast changed-file hygiene, proof-length, duplication, and dead-code "
+                           "self-checks before opening a PR (never falls back to full build)")
     args.add_argument("--lint-only", action="store_true",
                       help="run only Batteries declaration linting for the affected library modules, "
                            "falling back to whole-library `lake lint` when unsupported or capped")
@@ -1312,7 +1320,7 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
         if status:
             return status
     if not plan.targets:
-        print("No Lean source changes; checking import aggregates only.", flush=True)
+        print("No Lean source changes; nothing to build.", flush=True)
     for offset in range(0, len(plan.targets), 100):
         batch = plan.targets[offset:offset + 100]
         shown = ", ".join(batch[:10])
@@ -1343,7 +1351,7 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
         status = run_check(root, command, label)
         if status:
             return status
-    return run_check(root, ["lake", "exe", "mk_all", "--check"], "mk_all --check")
+    return 0
 
 
 def _host_memory_gib(

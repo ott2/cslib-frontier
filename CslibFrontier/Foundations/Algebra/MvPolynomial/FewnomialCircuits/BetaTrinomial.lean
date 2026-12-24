@@ -29,12 +29,13 @@ has at most `5` zeros in `(0, 1)`.
 
 ## Main definitions
 
-* `MvPolynomial.betaTrinomialZeros`: zero set on `(0, 1)` of a 3-term real-exponent Beta trinomial.
+* `Cslib.ForMathlib.MvPolynomial.betaTrinomialZeros`: zero set on `(0, 1)` of a 3-term
+  real-exponent Beta trinomial.
 
 ## Main results
 
-* `MvPolynomial.ncard_zeros_betaTrinomial_le`: sharp `≤ 5` zero bound for identically-nonzero
-  real-exponent Beta trinomials on `(0, 1)`.
+* `Cslib.ForMathlib.MvPolynomial.ncard_zeros_betaTrinomial_le`: sharp `≤ 5` zero bound for
+  identically-nonzero real-exponent Beta trinomials on `(0, 1)`.
 
 ## Implementation notes
 
@@ -51,13 +52,13 @@ yielding at most `5` zeros for the Beta trinomial by Rolle's theorem.
 
 ## References
 
-* T.-Y. Li, J. M. Rojas, and X. Wang, *Discrete Comput. Geom.* 2003
-  [exact locator not verified offline].
+* T.-Y. Li, J. M. Rojas, and X. Wang, *Discrete Comput. Geom.* 30 (2003), 379-414
+  (arXiv:math/0212178, Theorem 1 p. 2, Lemma 2 p. 11, pp. 13-16).
 -/
 
 public section
 
-namespace MvPolynomial
+namespace Cslib.ForMathlib.MvPolynomial
 
 open Finset
 open scoped BigOperators
@@ -1156,7 +1157,7 @@ private lemma ncard_zeros_normalizedBetaTrinomial_le {A B p₁ q₁ p₂ q₂ : 
 /-- Sharp `≤ 5` Beta-trinomial zero bound on `(0, 1)`: every identically-nonzero 3-term linear
 combination `∑ i, c i * w ^ (a i) * (1 - w) ^ (b i)` on `(0, 1)` with arbitrary real exponents
 `a i, b i ∈ ℝ` has at most `5` zeros in `(0, 1)` (after Li–Rojas–Wang, *Discrete Comput. Geom.*
-2003 [exact locator not verified offline]). -/
+30 (2003), 379-414; arXiv:math/0212178, Theorem 1 p. 2, Lemma 2 p. 11, pp. 13-16). -/
 theorem ncard_zeros_betaTrinomial_le (c a b : Fin 3 → ℝ)
     (hne : ∃ w₀ : ℝ, 0 < w₀ ∧ w₀ < 1 ∧
       ∑ i : Fin 3, c i * w₀ ^ (a i) * (1 - w₀) ^ (b i) ≠ 0) :
@@ -1276,6 +1277,6 @@ theorem ncard_zeros_betaTrinomial_le (c a b : Fin 3 → ℝ)
 
 end NormalizedBetaTrinomial
 
-end MvPolynomial
+end Cslib.ForMathlib.MvPolynomial
 
 end

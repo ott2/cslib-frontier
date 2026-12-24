@@ -33,6 +33,17 @@ levels `2 ≤ ℓ ≤ depth`.
 
 ## Main results
 
+* `TreeSchedule.TreeState.normalInsertFresh_root_cap`,
+  `TreeSchedule.TreeState.normalInsertFresh_root_notMem`,
+  `TreeSchedule.TreeState.normalInsertFresh_wait_cap`,
+  `TreeSchedule.TreeState.normalInsertFresh_wait_notMem`: root-table and waiting-list capacity and
+  freshness bounds when all seeds stay good on `Insert.insert x (P.paddedDom d)`.
+* `TreeSchedule.TreeState.roots_normalInsertFresh`,
+  `TreeSchedule.TreeState.rootKeyCount_normalInsertFresh`,
+  `TreeSchedule.TreeState.inner_table_normalInsertFresh`,
+  `TreeSchedule.TreeState.leaves_toFixedEncoded_normalInsertFresh`,
+  `TreeSchedule.TreeState.nodeWait_normalInsertFresh_self_push`: root-table, root-key-count,
+  inner-table, leaf-encoding, and visited waiting-list equations for `normalInsertFresh`.
 * `TreeSchedule.TreeState.wellFormedPadded_normalInsertFresh`: preservation of `WellFormedPadded`
   with storage-level map `Function.update storeLvl x 1`.
 * `TreeSchedule.TreeState.seeds_removeWaitAtNode`,
@@ -54,6 +65,11 @@ levels `2 ≤ ℓ ≤ depth`.
 * `TreeSchedule.TreeState.untouched_removeWaitAtNode`,
   `TreeSchedule.TreeState.untouched_replaceAtNode`: whole-node frame equations for
   `removeWaitAtNode` and `replaceAtNode`.
+* `TreeSchedule.TreeState.removeWaitAtNode_inner`,
+  `TreeSchedule.TreeState.removeWaitAtNode_depth`,
+  `TreeSchedule.TreeState.replaceAtNode_inner_of_mem`,
+  `TreeSchedule.TreeState.replaceAtNode_depth_of_mem`: branch reduction equations rewriting
+  `removeWaitAtNode` and `replaceAtNode` to `updateInner` and `updateLeaf`.
 
 ## References
 
@@ -82,13 +98,14 @@ private theorem notMem_image_idAt_of_fresh (seeds : P.SeedAssignment)
       ((seeds.activeAt S ℓ hℓ (seeds.nodeAt ℓ hℓ x)).filter p).image (seeds.idAt ℓ h1 hℓ) := by
   intro hmem
   obtain ⟨y, hy_filt, hid_eq⟩ := mem_image.mp hmem
-  have hy_act := (mem_filter.mp hy_filt).1
   have hinj := seeds.injOn_idAt_activeAt hgood' h1 hℓ (seeds.nodeAt ℓ hℓ x)
   rw [seeds.activeAt_insert_self] at hinj
-  have hyx := hinj (mem_insert_of_mem hy_act) (mem_insert_self x _) hid_eq
+  have := hinj (mem_insert_of_mem (mem_filter.mp hy_filt).1) (mem_insert_self x _) hid_eq
   grind
 
-private theorem normalInsertFresh_root_cap
+/-- The level-1 root table at `nodeAt 1 x` has strict spare capacity before inserting a fresh key
+`x` whose augmented domain keeps all node seeds good. -/
+theorem normalInsertFresh_root_cap
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
     (hwf : st.WellFormedPadded scheme d storeLvl)
@@ -102,20 +119,23 @@ private theorem normalInsertFresh_root_cap
   rw [st.seeds.activeAt_insert_self, card_insert_of_notMem (by grind)] at hhi
   grind
 
-private theorem normalInsertFresh_root_notMem
+/-- The level-1 compressed ID `idAt 1 x` is absent from the root table at `nodeAt 1 x` for a fresh
+key `x` whose augmented domain keeps all node seeds good. -/
+theorem normalInsertFresh_root_notMem
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
     (hwf : st.WellFormedPadded scheme d storeLvl)
     (x : Fin P.paddedUniv) (hx_fresh : x ∉ P.paddedDom d)
     (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d))) :
     st.seeds.idAt 1 le_rfl (Nat.one_le_of_lt P.two_le_depth) x ∉
-      (st.roots (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)).table.tableMeta.dom := by
-  have hdom1 := hwf.dom_eq 1 le_rfl (Nat.one_le_of_lt P.two_le_depth)
-    (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)
-  rw [nodeDom_one] at hdom1
-  exact hdom1 ▸ notMem_image_idAt_of_fresh st.seeds hx_fresh hgood' le_rfl _
+      (st.roots (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)).table.tableMeta.dom :=
+  (nodeDom_one st le_rfl (Nat.one_le_of_lt P.two_le_depth) _ ▸
+    hwf.dom_eq 1 le_rfl (Nat.one_le_of_lt P.two_le_depth) _) ▸
+    notMem_image_idAt_of_fresh st.seeds hx_fresh hgood' le_rfl _
 
-private theorem normalInsertFresh_wait_cap
+/-- The waiting list at `nodeAt ℓ x` (`2 ≤ ℓ ≤ depth`) has room for one more entry before inserting
+a fresh key `x` whose augmented domain keeps all node seeds good. -/
+theorem normalInsertFresh_wait_cap
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
     (hwf : st.WellFormedPadded scheme d storeLvl)
@@ -130,7 +150,9 @@ private theorem normalInsertFresh_wait_cap
   have := P.nHigh_sub_nLow (by omega : 1 ≤ ℓ) hℓ
   omega
 
-private theorem normalInsertFresh_wait_notMem
+/-- The level-`ℓ` compressed ID `idAt ℓ x` (`2 ≤ ℓ ≤ depth`) is absent from the waiting list at
+`nodeAt ℓ x` for a fresh key `x` whose augmented domain keeps all node seeds good. -/
+theorem normalInsertFresh_wait_notMem
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
     (hwf : st.WellFormedPadded scheme d storeLvl)
@@ -205,7 +227,9 @@ theorem seeds_normalInsertFresh
     (fun u => by
       by_cases hu : u = st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x <;>
         simp [normalInsertFresh, hu])
-    (fun _ _ _ _ => by dsimp only [normalInsertFresh]; split_ifs <;> rfl)
+    (fun _ _ _ _ => by
+      dsimp only [normalInsertFresh]
+      split_ifs <;> rfl)
     (fun u => by
       by_cases hu : u = st.seeds.nodeAt P.depth le_rfl x <;> simp [normalInsertFresh, hu])
 
@@ -217,6 +241,74 @@ theorem sentCount_normalInsertFresh
     (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d))) :
     (st.normalInsertFresh hwf x v hx_fresh hgood').sentCount = st.sentCount := by
   dsimp only [normalInsertFresh]
+
+/-- `normalInsertFresh` updates only the level-1 root node at `nodeAt 1 x`, inserting
+`(x_quot^[1], v)` at `x_id^[1]` into its storage table. -/
+theorem roots_normalInsertFresh
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    (x : Fin P.paddedUniv) (v : Fin P.valBound) (hx_fresh : x ∉ P.paddedDom d)
+    (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d))) :
+    (st.normalInsertFresh hwf x v hx_fresh hgood').roots =
+      Function.update st.roots (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)
+        { seed := (st.roots (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)).seed
+          table := (st.roots (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)).table.insert
+            (st.seeds.idAt 1 le_rfl (Nat.one_le_of_lt P.two_le_depth) x)
+            (st.seeds.quotAt 1 le_rfl (Nat.one_le_of_lt P.two_le_depth) x, v)
+            (normalInsertFresh_root_cap st hwf x hx_fresh hgood')
+            (normalInsertFresh_root_notMem st hwf x hx_fresh hgood') } := by
+  unfold normalInsertFresh
+  rfl
+
+/-- `normalInsertFresh` increases the total level-1 root key count by `1`. -/
+theorem rootKeyCount_normalInsertFresh
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    (x : Fin P.paddedUniv) (v : Fin P.valBound) (hx_fresh : x ∉ P.paddedDom d)
+    (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d))) :
+    (st.normalInsertFresh hwf x v hx_fresh hgood').rootKeyCount = st.rootKeyCount + 1 := by
+  dsimp only [rootKeyCount]
+  rw [roots_normalInsertFresh]
+  have hmem := Finset.mem_univ (st.seeds.nodeAt 1 (Nat.one_le_of_lt P.two_le_depth) x)
+  rw [← add_sum_erase Finset.univ _ hmem, ← add_sum_erase Finset.univ _ hmem,
+    Function.update_self, Nat.add_right_comm _ _ 1]
+  dsimp only
+  rw [StorageTable.dom_insert,
+    card_insert_of_notMem (normalInsertFresh_root_notMem st hwf x hx_fresh hgood')]
+  congr 1
+  exact sum_congr rfl fun u hu => by
+    rw [Function.update_of_ne (ne_of_mem_erase hu)]
+
+/-- `normalInsertFresh` leaves every inner-node storage table unchanged. -/
+theorem inner_table_normalInsertFresh
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    (x : Fin P.paddedUniv) (v : Fin P.valBound) (hx_fresh : x ∉ P.paddedDom d)
+    (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d)))
+    {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (u : Fin (P.numNodes ℓ)) :
+    ((st.normalInsertFresh hwf x v hx_fresh hgood').inner ℓ h2 hlt u).table =
+      (st.inner ℓ h2 hlt u).table := by
+  dsimp only [normalInsertFresh]
+  split_ifs <;> rfl
+
+/-- `normalInsertFresh` leaves every leaf node's fixed-encoded minimap state unchanged. -/
+theorem leaves_toFixedEncoded_normalInsertFresh
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    (x : Fin P.paddedUniv) (v : Fin P.valBound) (hx_fresh : x ∉ P.paddedDom d)
+    (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d)))
+    (u : Fin (P.numNodes P.depth)) :
+    ((st.normalInsertFresh hwf x v hx_fresh hgood').leaves u).toFixedEncoded =
+      (st.leaves u).toFixedEncoded := by
+  dsimp only [normalInsertFresh]
+  rcases eq_or_ne u (st.seeds.nodeAt P.depth le_rfl x) with rfl | hu
+  · rw [Function.update_self]
+    rfl
+  · rw [Function.update_of_ne hu]
 
 /-- `normalInsertFresh` leaves the waiting list of every node other than `nodeAt ℓ x`
 unchanged. -/
@@ -274,13 +366,31 @@ theorem nodeWait_normalInsertFresh_self_entries
        st.seeds.idAt (ℓ - 1) (by omega) (by omega) x) ::
         (st.nodeWait ℓ h2 hℓ (st.seeds.nodeAt ℓ hℓ x)).entries := by
   by_cases hlt : ℓ < P.depth
-  · rw [nodeWait_inner _ h2 hlt, nodeWait_inner _ h2 hlt]
-    dsimp only [normalInsertFresh]
-    rw [dite_eq_left rfl, WaitingList.entries_push]
+  · simp [nodeWait_inner _ h2 hlt, normalInsertFresh, WaitingList.entries_push]
   · obtain rfl : ℓ = P.depth := by omega
-    rw [nodeWait_depth, nodeWait_depth]
-    dsimp only [normalInsertFresh]
-    rw [Function.update_self, WaitingList.entries_push]
+    simp [nodeWait_depth, normalInsertFresh, WaitingList.entries_push]
+
+/-- `normalInsertFresh` updates the waiting list of `nodeAt ℓ x` (`2 ≤ ℓ ≤ depth`) to
+`WaitingList.push` of `(x_id^[ℓ], x_id^[ℓ - 1])`. -/
+theorem nodeWait_normalInsertFresh_self_push
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    (st : P.TreeState) {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    (x : Fin P.paddedUniv) (v : Fin P.valBound) (hx_fresh : x ∉ P.paddedDom d)
+    (hgood' : st.seeds.AllGoodSeeds (Insert.insert x (P.paddedDom d)))
+    {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hℓ : ℓ ≤ P.depth) :
+    (st.normalInsertFresh hwf x v hx_fresh hgood').nodeWait ℓ h2 hℓ (st.seeds.nodeAt ℓ hℓ x) =
+      (st.nodeWait ℓ h2 hℓ (st.seeds.nodeAt ℓ hℓ x)).push
+        (st.seeds.idAt ℓ (by omega) hℓ x)
+        (st.seeds.idAt (ℓ - 1) (by omega) (by omega) x)
+        (normalInsertFresh_wait_cap st hwf x hx_fresh hgood' ℓ h2 hℓ)
+        (normalInsertFresh_wait_notMem st hwf x hx_fresh hgood' ℓ h2 hℓ) := by
+  have hext : ∀ {w₁ w₂ : WaitingList (P.idBits ℓ) (P.idBits (ℓ - 1)) (P.waitCap ℓ)},
+      w₁.entries = w₂.entries → w₁ = w₂ := by
+    rintro ⟨e₁, _, _⟩ ⟨e₂, _, _⟩ rfl
+    rfl
+  exact hext ((nodeWait_normalInsertFresh_self_entries st hwf x v hx_fresh hgood' h2 hℓ).trans
+    (WaitingList.entries_push ..).symm)
 
 /-- **Normal-path fresh insertion preserves `WellFormedPadded`** (`storeLvl` extended with
 `x ↦ 1`). -/
@@ -294,9 +404,15 @@ theorem wellFormedPadded_normalInsertFresh
       (Function.update d x (some v)) (Function.update storeLvl x 1) := by
   set st' := st.normalInsertFresh hwf x v hx_fresh hgood'
   have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
-  have hx_act (ℓ) (hℓ : ℓ ≤ P.depth) :
-      x ∈ st.seeds.activeAt (Insert.insert x (P.paddedDom d)) ℓ hℓ (st.seeds.nodeAt ℓ hℓ x) := by
-    grind
+  have hgt1 {ℓ : ℕ} (h1 : 1 ≤ ℓ) (h2 : 2 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ)) :
+      st'.nodeDom ℓ h1 hℓ u = st.nodeDom ℓ h1 hℓ u ∧
+        ∀ k, st'.nodeQuery scheme ℓ h1 hℓ u k = st.nodeQuery scheme ℓ h1 hℓ u k := by
+    rcases lt_or_eq_of_le hℓ with hlt | rfl
+    · simp only [nodeDom_inner _ h1 h2 hlt hℓ, nodeQuery_inner _ _ h1 h2 hlt hℓ,
+        st', normalInsertFresh]
+      split_ifs <;> exact ⟨rfl, fun _ => rfl⟩
+    · by_cases hu : u = st.seeds.nodeAt P.depth le_rfl x <;>
+        simp [st', normalInsertFresh, LeafNode.dom, LeafNode.query, LeafNode.toFixedEncoded, hu]
   refine
     { goodSeeds := by simpa [st'] using hgood'
       storeLvl_bounds := fun y hy => by
@@ -314,61 +430,41 @@ theorem wellFormedPadded_normalInsertFresh
       wait_lookup_eq := fun ℓ h2 hℓ u y hy hsly => ?_ }
   · simp only [st', seeds_normalInsertFresh, P.paddedDom_update_some]
     rcases eq_or_ne ℓ 1 with rfl | h_one
-    · have hd_old := hwf.dom_eq 1 le_rfl hℓ u
-      rw [nodeDom_one] at hd_old ⊢
-      dsimp only [normalInsertFresh]
-      rcases eq_or_ne u (st.seeds.nodeAt 1 h1d x) with rfl | hu
-      · rw [Function.update_self, StorageTable.dom_insert, hd_old, ← image_insert]
+    · rcases eq_or_ne u (st.seeds.nodeAt 1 h1d x) with rfl | hu
+      · rw [nodeDom_one, normalInsertFresh]
+        simp only [Function.update_self, StorageTable.dom_insert,
+          ← nodeDom_one st le_rfl hℓ, hwf.dom_eq 1 le_rfl hℓ, ← image_insert]
         exact congrArg _ (by grind)
-      · rw [Function.update_of_ne hu, hd_old]
+      · rw [nodeDom_one, normalInsertFresh]
+        simp only [Function.update_of_ne hu, ← nodeDom_one st le_rfl hℓ, hwf.dom_eq 1 le_rfl hℓ]
         exact congrArg _ (by grind)
-    · have hf_eq : ((st.seeds.activeAt (Insert.insert x (P.paddedDom d)) ℓ hℓ u).filter
-          fun y => Function.update storeLvl x 1 y = ℓ) =
-          (st.seeds.activeAt (P.paddedDom d) ℓ hℓ u).filter fun y => storeLvl y = ℓ := by grind
-      rw [hf_eq, ← hwf.dom_eq ℓ h1 hℓ u]
-      rcases lt_or_eq_of_le hℓ with hlt | rfl
-      · simp only [nodeDom_inner _ h1 (by omega) hlt hℓ, normalInsertFresh]
-        split_ifs <;> rfl
-      · simp only [nodeDom_depth, normalInsertFresh]
-        by_cases hu : u = st.seeds.nodeAt P.depth le_rfl x <;>
-          simp [LeafNode.dom, LeafNode.toFixedEncoded, hu]
+    · rw [(hgt1 h1 (by omega) hℓ u).1, hwf.dom_eq ℓ h1 hℓ u]
+      exact congrArg _ (by grind)
   · simp only [st', seeds_normalInsertFresh] at hny ⊢
     rcases eq_or_ne ℓ 1 with rfl | h_one
-    · rw [nodeQuery_one]
-      dsimp only [normalInsertFresh]
-      rcases eq_or_ne y x with rfl | hyx
-      · rw [Function.update_self, Option.some.injEq] at hdy
-        subst hdy hny
-        simp
+    · rcases eq_or_ne y x with rfl | hyx
+      · obtain ⟨rfl, rfl⟩ : vy = v ∧ u = st.seeds.nodeAt 1 h1d y :=
+          ⟨Option.some.inj (Function.update_self y (some v) d ▸ hdy).symm, hny.symm⟩
+        simp [normalInsertFresh]
       · rw [Function.update_of_ne hyx] at hdy hsly
         have hy_old := hwf.query_eq_of_storeLvl 1 le_rfl hℓ u y vy hdy hny hsly
-        rw [nodeQuery_one] at hy_old
         rcases eq_or_ne u (st.seeds.nodeAt 1 h1d x) with rfl | hu
         · have hid_ne := (st.seeds.injOn_idAt_activeAt hgood' le_rfl h1d _).ne
-            (SeedAssignment.mem_activeAt_iff.mpr
-              ⟨mem_insert_of_mem (by simp [hdy]), hny⟩)
-            (hx_act 1 h1d) hyx
-          rw [Function.update_self, StorageTable.query_insert, Function.update_of_ne hid_ne, hy_old]
-        · simpa [hu] using hy_old
+            (SeedAssignment.mem_activeAt_iff.mpr ⟨mem_insert_of_mem (by simp [hdy]), hny⟩)
+            (by grind) hyx
+          simpa [normalInsertFresh, hid_ne] using hy_old
+        · simpa [normalInsertFresh, hu] using hy_old
     · have hyx : y ≠ x := by grind
       rw [Function.update_of_ne hyx] at hdy hsly
-      have hy_old := hwf.query_eq_of_storeLvl ℓ h1 hℓ u y vy hdy hny hsly
-      rcases lt_or_eq_of_le hℓ with hlt | rfl
-      · rw [nodeQuery_inner _ _ h1 (by omega) hlt hℓ] at hy_old ⊢
-        dsimp only [normalInsertFresh]
-        split_ifs <;> exact hy_old
-      · rw [nodeQuery_depth] at hy_old ⊢
-        dsimp only [normalInsertFresh]
-        rcases eq_or_ne u (st.seeds.nodeAt P.depth le_rfl x) with rfl | hu
-        · rwa [Function.update_self]
-        · rwa [Function.update_of_ne hu]
+      exact ((hgt1 h1 (by omega) hℓ u).2 _).trans
+        (hwf.query_eq_of_storeLvl ℓ h1 hℓ u y vy hdy hny hsly)
   · simp only [st', seeds_normalInsertFresh, P.paddedDom_update_some]
-    have hw_old := hwf.wait_dom_eq ℓ h2 hℓ u
     rcases eq_or_ne u (st.seeds.nodeAt ℓ hℓ x) with rfl | hu
-    · rw [(nodeWait_normalInsertFresh_self st hwf x v hx_fresh hgood' h2 hℓ).1, hw_old,
-        ← image_insert]
+    · rw [(nodeWait_normalInsertFresh_self st hwf x v hx_fresh hgood' h2 hℓ).1,
+        hwf.wait_dom_eq ℓ h2 hℓ _, ← image_insert]
       exact congrArg _ (by grind)
-    · rw [nodeWait_normalInsertFresh_of_ne st hwf x v hx_fresh hgood' h2 hℓ hu, hw_old]
+    · rw [nodeWait_normalInsertFresh_of_ne st hwf x v hx_fresh hgood' h2 hℓ hu,
+        hwf.wait_dom_eq ℓ h2 hℓ _]
       exact congrArg _ (by grind)
   · simp only [st', seeds_normalInsertFresh, P.paddedDom_update_some] at hy ⊢
     rcases eq_or_ne y x with rfl | hyx
@@ -378,7 +474,7 @@ theorem wellFormedPadded_normalInsertFresh
     · rw [Function.update_of_ne hyx] at hsly
       have hy_old := hwf.wait_lookup_eq ℓ h2 hℓ u y (by grind) hsly
       rcases eq_or_ne u (st.seeds.nodeAt ℓ hℓ x) with rfl | hu
-      · have hid_ne := (st.seeds.injOn_idAt_activeAt hgood' (by omega) hℓ _).ne hy (hx_act ℓ hℓ) hyx
+      · have hid_ne := (st.seeds.injOn_idAt_activeAt hgood' (by omega) hℓ _).ne hy (by grind) hyx
         rw [(nodeWait_normalInsertFresh_self st hwf x v hx_fresh hgood' h2 hℓ).2,
           Function.update_of_ne hid_ne, hy_old]
       · rw [nodeWait_normalInsertFresh_of_ne st hwf x v hx_fresh hgood' h2 hℓ hu, hy_old]
@@ -403,51 +499,71 @@ def removeWaitAtNode (st : P.TreeState) (L : ℕ) (h2L : 2 ≤ L) (hLL : L ≤ P
       (motive := fun m => Fin (P.numNodes m) → Fin (2 ^ P.idBits m) → P.TreeState)
       (removeWaitLeafAt st) hd.symm uL k
 
-private theorem removeWaitAtNode_cases (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L)
+private theorem node_congr_of_untouched_ge_two {st st' : P.TreeState} {L : ℕ}
+    (uL : Fin (P.numNodes L))
+    (hunt : st'.roots = st.roots ∧
+      (∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (u : Fin (P.numNodes ℓ)),
+        (∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) → st'.inner ℓ h2 hlt u = st.inner ℓ h2 hlt u) ∧
+      (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
+        st'.leaves u = st.leaves u))
+    {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
+    (hdiff : ∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) :
+    st'.nodeDom ℓ h1 hℓ u = st.nodeDom ℓ h1 hℓ u ∧
+    (∀ (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)) k,
+      st'.nodeQuery scheme ℓ h1 hℓ u k = st.nodeQuery scheme ℓ h1 hℓ u k) ∧
+    (∀ h2 : 2 ≤ ℓ, st'.nodeWait ℓ h2 hℓ u = st.nodeWait ℓ h2 hℓ u) :=
+  node_congr st' st h1 hℓ u (fun _ => congrFun hunt.1 _)
+    (fun h2 hlt => hunt.2.1 h2 hlt u hdiff)
+    (fun hd => by
+      subst hd
+      exact hunt.2.2 u hdiff)
+
+private theorem removeWaitAtNode_frame (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L)
     (hLL : L ≤ P.depth) (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L)) :
     let st' := st.removeWaitAtNode L h2L hLL uL k
-    (∃ (hlt : L < P.depth) (nd : P.InnerNode L),
-      nd.seed = (st.inner L h2L hlt uL).seed ∧
-      nd.table = (st.inner L h2L hlt uL).table ∧
-      st' = st.updateInner L h2L hlt uL nd) ∨
-    (∃ (hd : L = P.depth) (ln : P.LeafNode),
-      ln.leafMeta.seed = (st.leaves (hd ▸ uL)).leafMeta.seed ∧
-      ln.toFixedEncoded = (st.leaves (hd ▸ uL)).toFixedEncoded ∧
-      st' = st.updateLeaf (hd ▸ uL) ln) := by
+    st'.seeds = st.seeds ∧ st'.sentCount = st.sentCount ∧
+      (st'.nodeDom L (by omega) hLL uL = st.nodeDom L (by omega) hLL uL ∧
+        ∀ (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)) k',
+          st'.nodeQuery scheme L (by omega) hLL uL k' =
+            st.nodeQuery scheme L (by omega) hLL uL k') ∧
+      (st'.roots = st.roots ∧
+        (∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (u : Fin (P.numNodes ℓ)),
+          (∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) → st'.inner ℓ h2 hlt u = st.inner ℓ h2 hlt u) ∧
+        (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
+          st'.leaves u = st.leaves u)) := by
   dsimp only [removeWaitAtNode]
-  by_cases hLlt : L < P.depth
+  rcases lt_or_eq_of_le hLL with hLlt | rfl
   · rw [dite_eq_left hLlt]
-    refine Or.inl ⟨hLlt, _, ?_, ?_, rfl⟩ <;> rfl
-  · obtain rfl : L = P.depth := by omega
-    rw [dite_eq_right (lt_irrefl _)]; dsimp only [removeWaitLeafAt]
-    refine Or.inr ⟨rfl, _, ?_, ?_, rfl⟩ <;> rfl
+    exact ⟨st.seeds_updateInner_of_seed_eq h2L hLlt _ _ rfl, rfl,
+      ⟨by simp [nodeDom_inner _ (by omega) h2L hLlt hLL],
+        fun _ _ => by simp [nodeQuery_inner _ _ (by omega) h2L hLlt hLL]⟩,
+      rfl, fun h2 hlt u hd => st.inner_updateInner_of_ne h2L hLlt uL _ h2 hlt u hd,
+      fun _ _ => rfl⟩
+  · simp only [lt_irrefl, ↓reduceDIte, removeWaitLeafAt]
+    exact ⟨st.seeds_updateLeaf_of_seed_eq _ _ rfl, rfl,
+      ⟨by simp [LeafNode.dom, LeafNode.toFixedEncoded, updateLeaf],
+        fun _ _ => by simp [LeafNode.query, LeafNode.toFixedEncoded, updateLeaf]⟩,
+      rfl, fun _ _ _ _ => rfl, fun u hd => by simp [updateLeaf, hd trivial]⟩
 
 theorem seeds_removeWaitAtNode (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L) (hLL : L ≤ P.depth)
     (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L)) :
-    (st.removeWaitAtNode L h2L hLL uL k).seeds = st.seeds := by
-  rcases st.removeWaitAtNode_cases h2L hLL uL k with ⟨hlt, nd, hs, _, h⟩ | ⟨rfl, ln, hs, _, h⟩
-  exacts [h.symm ▸ st.seeds_updateInner_of_seed_eq h2L hlt uL nd hs,
-    h.symm ▸ st.seeds_updateLeaf_of_seed_eq uL ln hs]
+    (st.removeWaitAtNode L h2L hLL uL k).seeds = st.seeds :=
+  (st.removeWaitAtNode_frame h2L hLL uL k).1
 
 theorem sentCount_removeWaitAtNode (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L) (hLL : L ≤ P.depth)
     (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L)) :
-    (st.removeWaitAtNode L h2L hLL uL k).sentCount = st.sentCount := by
-  rcases st.removeWaitAtNode_cases h2L hLL uL k with
-    ⟨_, _, _, _, h⟩ | ⟨_, _, _, _, h⟩ <;> rw [h] <;> rfl
+    (st.removeWaitAtNode L h2L hLL uL k).sentCount = st.sentCount :=
+  (st.removeWaitAtNode_frame h2L hLL uL k).2.1
 
 theorem nodeDom_removeWaitAtNode (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L) (hLL : L ≤ P.depth)
     (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L))
     {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ)) :
     (st.removeWaitAtNode L h2L hLL uL k).nodeDom ℓ h1 hℓ u = st.nodeDom ℓ h1 hℓ u := by
-  by_cases hsame : ∃ h_eq : ℓ = L, h_eq ▸ u = uL
-  · obtain ⟨rfl, rfl⟩ := hsame
-    rcases st.removeWaitAtNode_cases h2L hLL u k with
-      ⟨hlt, nd, _, htbl, h⟩ | ⟨rfl, ln, _, hfe, h⟩
-    · simp [h, nodeDom_inner _ h1 h2L hlt hℓ, htbl]
-    · simp [h, LeafNode.dom, updateLeaf, hfe]
-  · rcases st.removeWaitAtNode_cases h2L hLL uL k with ⟨hlt, nd, _, _, h⟩ | ⟨rfl, ln, _, _, h⟩
-    exacts [h.symm ▸ st.nodeDom_updateInner_other h2L hlt uL nd h1 hℓ u (not_exists.mp hsame),
-      h.symm ▸ st.nodeDom_updateLeaf_other uL ln h1 hℓ u (not_exists.mp hsame)]
+  by_cases hs : ∃ h : ℓ = L, h ▸ u = uL
+  · obtain ⟨rfl, rfl⟩ := hs
+    exact (st.removeWaitAtNode_frame h2L hLL u k).2.2.1.1
+  · exact (node_congr_of_untouched_ge_two uL (st.removeWaitAtNode_frame h2L hLL uL k).2.2.2
+      h1 hℓ u (not_exists.mp hs)).1
 
 theorem nodeQuery_removeWaitAtNode
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -457,16 +573,11 @@ theorem nodeQuery_removeWaitAtNode
     (k' : Fin (2 ^ P.idBits ℓ)) :
     (st.removeWaitAtNode L h2L hLL uL k).nodeQuery scheme ℓ h1 hℓ u k' =
       st.nodeQuery scheme ℓ h1 hℓ u k' := by
-  by_cases hsame : ∃ h_eq : ℓ = L, h_eq ▸ u = uL
-  · obtain ⟨rfl, rfl⟩ := hsame
-    rcases st.removeWaitAtNode_cases h2L hLL u k with
-      ⟨hlt, nd, _, htbl, h⟩ | ⟨rfl, ln, _, hfe, h⟩
-    · simp [h, nodeQuery_inner _ _ h1 h2L hlt hℓ, htbl]
-    · simp [h, LeafNode.query, updateLeaf, hfe]
-  · rcases st.removeWaitAtNode_cases h2L hLL uL k with ⟨hlt, nd, _, _, h⟩ | ⟨rfl, ln, _, _, h⟩
-    exacts [h.symm ▸ st.nodeQuery_updateInner_other scheme h2L hlt uL nd h1 hℓ u k'
-      (not_exists.mp hsame),
-      h.symm ▸ st.nodeQuery_updateLeaf_other scheme uL ln h1 hℓ u k' (not_exists.mp hsame)]
+  by_cases hs : ∃ h : ℓ = L, h ▸ u = uL
+  · obtain ⟨rfl, rfl⟩ := hs
+    exact (st.removeWaitAtNode_frame h2L hLL u k).2.2.1.2 scheme k'
+  · exact (node_congr_of_untouched_ge_two uL (st.removeWaitAtNode_frame h2L hLL uL k).2.2.2
+      h1 hℓ u (not_exists.mp hs)).2.1 scheme k'
 
 theorem nodeWait_removeWaitAtNode_same (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L)
     (hLL : L ≤ P.depth) (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L)) :
@@ -481,10 +592,9 @@ theorem nodeWait_removeWaitAtNode_other (st : P.TreeState) {L : ℕ} (h2L : 2 �
     (hLL : L ≤ P.depth) (uL : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L))
     {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
     (hdiff : ∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) :
-    (st.removeWaitAtNode L h2L hLL uL k).nodeWait ℓ h2 hℓ u = st.nodeWait ℓ h2 hℓ u := by
-  rcases st.removeWaitAtNode_cases h2L hLL uL k with ⟨hlt, nd, _, _, h⟩ | ⟨rfl, ln, _, _, h⟩
-  exacts [h.symm ▸ st.nodeWait_updateInner_other h2L hlt uL nd h2 hℓ u hdiff,
-    h.symm ▸ st.nodeWait_updateLeaf_other uL ln h2 hℓ u hdiff]
+    (st.removeWaitAtNode L h2L hLL uL k).nodeWait ℓ h2 hℓ u = st.nodeWait ℓ h2 hℓ u :=
+  (node_congr_of_untouched_ge_two uL (st.removeWaitAtNode_frame h2L hLL uL k).2.2.2
+    (by omega) hℓ u hdiff).2.2 h2
 
 private def replaceInnerAt (st : P.TreeState) (L : ℕ) (h2 : 2 ≤ L) (hlt : L < P.depth)
     (u : Fin (P.numNodes L))
@@ -527,7 +637,7 @@ def replaceAtNode (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLo
         Fin (P.quotUniv m) × Fin P.valBound → P.TreeState)
       (replaceLeafAt scheme st) hd.symm uL wait' k_old k_new qv_new
 
-private theorem replaceAtNode_cases
+private theorem replaceAtNode_frame
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
     (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L) (hLL : L ≤ P.depth)
     (uL : Fin (P.numNodes L))
@@ -535,25 +645,24 @@ private theorem replaceAtNode_cases
     (k_old k_new : Fin (2 ^ P.idBits L))
     (qv_new : Fin (P.quotUniv L) × Fin P.valBound) :
     let st' := st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new
-    st' = st ∨
-      (∃ (hlt : L < P.depth) (nd : P.InnerNode L),
-        nd.seed = (st.inner L h2L hlt uL).seed ∧ st' = st.updateInner L h2L hlt uL nd) ∨
-      (∃ (hd : L = P.depth) (ln : P.LeafNode),
-        ln.leafMeta.seed = (st.leaves (hd ▸ uL)).leafMeta.seed ∧
-        st' = st.updateLeaf (hd ▸ uL) ln) := by
+    st'.seeds = st.seeds ∧ st'.sentCount = st.sentCount ∧
+      (st'.roots = st.roots ∧
+        (∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (u : Fin (P.numNodes ℓ)),
+          (∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) → st'.inner ℓ h2 hlt u = st.inner ℓ h2 hlt u) ∧
+        (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
+          st'.leaves u = st.leaves u)) := by
   dsimp only [replaceAtNode]
-  by_cases hLlt : L < P.depth
-  · rw [dite_eq_left hLlt]; dsimp only [replaceInnerAt]
-    split_ifs with h
-    · refine Or.inr (Or.inl ⟨hLlt, _, ?_, rfl⟩)
-      rfl
-    · exact Or.inl rfl
-  · obtain rfl : L = P.depth := by omega
-    rw [dite_eq_right (lt_irrefl _)]; dsimp only [replaceLeafAt]
-    split_ifs with h
-    · refine Or.inr (Or.inr ⟨rfl, _, ?_, rfl⟩)
-      rfl
-    · exact Or.inl rfl
+  rcases lt_or_eq_of_le hLL with hLlt | rfl
+  · simp only [hLlt, ↓reduceDIte, replaceInnerAt]
+    split_ifs
+    · exact ⟨st.seeds_updateInner_of_seed_eq h2L hLlt _ _ rfl, rfl, rfl,
+        fun h2 hlt u hd => st.inner_updateInner_of_ne h2L hLlt uL _ h2 hlt u hd, fun _ _ => rfl⟩
+    · exact ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
+  · simp only [lt_irrefl, ↓reduceDIte, replaceLeafAt]
+    split_ifs
+    · exact ⟨st.seeds_updateLeaf_of_seed_eq _ _ rfl, rfl, rfl, fun _ _ _ _ => rfl,
+        fun u hd => by simp [updateLeaf, hd trivial]⟩
+    · exact ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
 
 theorem seeds_replaceAtNode
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -562,11 +671,8 @@ theorem seeds_replaceAtNode
     (wait' : WaitingList (P.idBits L) (P.idBits (L - 1)) (P.waitCap L))
     (k_old k_new : Fin (2 ^ P.idBits L))
     (qv_new : Fin (P.quotUniv L) × Fin P.valBound) :
-    (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).seeds = st.seeds := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨hlt, nd, hs, h⟩ | ⟨rfl, ln, hs, h⟩
-  exacts [congrArg seeds h, h.symm ▸ st.seeds_updateInner_of_seed_eq h2L hlt uL nd hs,
-    h.symm ▸ st.seeds_updateLeaf_of_seed_eq uL ln hs]
+    (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).seeds = st.seeds :=
+  (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).1
 
 theorem sentCount_replaceAtNode
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -575,9 +681,8 @@ theorem sentCount_replaceAtNode
     (wait' : WaitingList (P.idBits L) (P.idBits (L - 1)) (P.waitCap L))
     (k_old k_new : Fin (2 ^ P.idBits L))
     (qv_new : Fin (P.quotUniv L) × Fin P.valBound) :
-    (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).sentCount = st.sentCount := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] <;> rfl
+    (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).sentCount = st.sentCount :=
+  (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).2.1
 
 theorem nodeDom_replaceAtNode_same
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -593,10 +698,8 @@ theorem nodeDom_replaceAtNode_same
   dsimp only [replaceAtNode, replaceInnerAt]
   rcases lt_or_eq_of_le hLL with hLlt | rfl
   · rw [nodeDom_inner st h1L h2L hLlt hLL] at hold hnew ⊢
-    rw [dite_eq_left hLlt, dite_eq_left ⟨hold, hnew⟩, nodeDom_inner _ h1L h2L hLlt hLL]
-    simp
+    simp [hLlt, hold, hnew, nodeDom_inner _ h1L h2L hLlt hLL]
   · rw [nodeDom_depth] at hold hnew
-    rw [dite_eq_right (lt_irrefl _), nodeDom_depth, nodeDom_depth]
     simp [replaceLeafAt, hold, hnew, updateLeaf]
 
 theorem nodeDom_replaceAtNode_other
@@ -609,11 +712,9 @@ theorem nodeDom_replaceAtNode_other
     {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
     (hdiff : ∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) :
     (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).nodeDom ℓ h1 hℓ u =
-      st.nodeDom ℓ h1 hℓ u := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨hlt, nd, _, h⟩ | ⟨rfl, ln, _, h⟩
-  exacts [by rw [h], h.symm ▸ st.nodeDom_updateInner_other h2L hlt uL nd h1 hℓ u hdiff,
-    h.symm ▸ st.nodeDom_updateLeaf_other uL ln h1 hℓ u hdiff]
+      st.nodeDom ℓ h1 hℓ u :=
+  (node_congr_of_untouched_ge_two uL
+    (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).2.2 h1 hℓ u hdiff).1
 
 theorem nodeQuery_replaceAtNode_same
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -630,13 +731,11 @@ theorem nodeQuery_replaceAtNode_same
   dsimp only [replaceAtNode, replaceInnerAt]
   rcases lt_or_eq_of_le hLL with hLlt | rfl
   · rw [nodeDom_inner st h1L h2L hLlt hLL] at hold hnew
-    rw [dite_eq_left hLlt, dite_eq_left ⟨hold, hnew⟩, nodeQuery_inner _ _ h1L h2L hLlt hLL,
+    simp [hLlt, hold, hnew, nodeQuery_inner _ _ h1L h2L hLlt hLL,
       funext (nodeQuery_inner scheme st h1L h2L hLlt hLL uL)]
-    simp
   · rw [nodeDom_depth] at hold hnew
-    rw [dite_eq_right (lt_irrefl _), nodeQuery_depth,
+    simp [replaceLeafAt, hold, hnew, updateLeaf,
       funext (nodeQuery_depth scheme st h1L hLL uL)]
-    simp [replaceLeafAt, hold, hnew, updateLeaf]
 
 theorem nodeQuery_replaceAtNode_other
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -648,11 +747,10 @@ theorem nodeQuery_replaceAtNode_other
     {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
     (k' : Fin (2 ^ P.idBits ℓ)) (hdiff : ∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) :
     (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).nodeQuery scheme ℓ h1 hℓ u k' =
-      st.nodeQuery scheme ℓ h1 hℓ u k' := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨hlt, nd, _, h⟩ | ⟨rfl, ln, _, h⟩
-  exacts [by rw [h], h.symm ▸ st.nodeQuery_updateInner_other scheme h2L hlt uL nd h1 hℓ u k' hdiff,
-    h.symm ▸ st.nodeQuery_updateLeaf_other scheme uL ln h1 hℓ u k' hdiff]
+      st.nodeQuery scheme ℓ h1 hℓ u k' :=
+  (node_congr_of_untouched_ge_two uL
+    (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).2.2 h1 hℓ u hdiff).2.1
+    scheme k'
 
 theorem nodeWait_replaceAtNode_same
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
@@ -668,10 +766,8 @@ theorem nodeWait_replaceAtNode_same
   dsimp only [replaceAtNode, replaceInnerAt]
   rcases lt_or_eq_of_le hLL with hLlt | rfl
   · rw [nodeDom_inner st h1L h2L hLlt hLL] at hold hnew
-    rw [dite_eq_left hLlt, dite_eq_left ⟨hold, hnew⟩, nodeWait_inner _ h2L hLlt hLL]
-    simp
+    simp [hLlt, hold, hnew]
   · rw [nodeDom_depth] at hold hnew
-    rw [dite_eq_right (lt_irrefl _), nodeWait_depth]
     simp [replaceLeafAt, hold, hnew, updateLeaf, LeafNode.replace, LeafNode.ofFixedEncoded]
 
 theorem nodeWait_replaceAtNode_other
@@ -684,32 +780,10 @@ theorem nodeWait_replaceAtNode_other
     {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
     (hdiff : ∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) :
     (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).nodeWait ℓ h2 hℓ u =
-      st.nodeWait ℓ h2 hℓ u := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨hlt, nd, _, h⟩ | ⟨rfl, ln, _, h⟩
-  exacts [by rw [h], h.symm ▸ st.nodeWait_updateInner_other h2L hlt uL nd h2 hℓ u hdiff,
-    h.symm ▸ st.nodeWait_updateLeaf_other uL ln h2 hℓ u hdiff]
-
-private theorem untouched_updateInner (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L)
-    (hlt : L < P.depth) (uL : Fin (P.numNodes L)) (nd : P.InnerNode L) :
-    (st.updateInner L h2L hlt uL nd).roots = st.roots ∧
-    (∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt' : ℓ < P.depth) (u : Fin (P.numNodes ℓ)),
-      (∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) →
-        (st.updateInner L h2L hlt uL nd).inner ℓ h2 hlt' u = st.inner ℓ h2 hlt' u) ∧
-    (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
-      (st.updateInner L h2L hlt uL nd).leaves u = st.leaves u) :=
-  ⟨rfl, fun h2 hlt' u hdiff => st.inner_updateInner_of_ne h2L hlt uL nd h2 hlt' u hdiff,
-    fun _ _ => rfl⟩
-
-private theorem untouched_updateLeaf (st : P.TreeState) (uL : Fin (P.numNodes P.depth))
-    (ln : P.LeafNode) :
-    (st.updateLeaf uL ln).roots = st.roots ∧
-    (∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (u : Fin (P.numNodes ℓ)),
-      (∀ h_eq : ℓ = P.depth, h_eq ▸ u ≠ uL) →
-        (st.updateLeaf uL ln).inner ℓ h2 hlt u = st.inner ℓ h2 hlt u) ∧
-    (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = P.depth, h_eq ▸ u ≠ uL) →
-      (st.updateLeaf uL ln).leaves u = st.leaves u) :=
-  ⟨rfl, fun _ _ _ _ => rfl, fun u hdiff => by simp [updateLeaf, hdiff rfl]⟩
+      st.nodeWait ℓ h2 hℓ u :=
+  (node_congr_of_untouched_ge_two uL
+    (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).2.2 (by omega) hℓ u
+    hdiff).2.2 h2
 
 /-- `removeWaitAtNode` leaves all root nodes and all inner/leaf nodes other than `(L, uL)`
 untouched. -/
@@ -720,11 +794,8 @@ theorem untouched_removeWaitAtNode (st : P.TreeState) {L : ℕ} (h2L : 2 ≤ L)
       (∀ h_eq : ℓ = L, h_eq ▸ u ≠ uL) →
         (st.removeWaitAtNode L h2L hLL uL k).inner ℓ h2 hlt u = st.inner ℓ h2 hlt u) ∧
     (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
-      (st.removeWaitAtNode L h2L hLL uL k).leaves u = st.leaves u) := by
-  rcases st.removeWaitAtNode_cases h2L hLL uL k with
-    ⟨hlt, nd, _, _, h⟩ | ⟨rfl, ln, _, _, h⟩
-  exacts [h.symm ▸ st.untouched_updateInner h2L hlt uL nd,
-    h.symm ▸ st.untouched_updateLeaf uL ln]
+      (st.removeWaitAtNode L h2L hLL uL k).leaves u = st.leaves u) :=
+  (st.removeWaitAtNode_frame h2L hLL uL k).2.2.2
 
 /-- `replaceAtNode` leaves all root nodes and all inner/leaf nodes other than `(L, uL)`
 untouched. -/
@@ -741,12 +812,67 @@ theorem untouched_replaceAtNode
         (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).inner ℓ h2 hlt u =
           st.inner ℓ h2 hlt u) ∧
     (∀ (u : Fin (P.numNodes P.depth)), (∀ h_eq : P.depth = L, h_eq ▸ u ≠ uL) →
-      (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).leaves u = st.leaves u) := by
-  rcases st.replaceAtNode_cases scheme h2L hLL uL wait' k_old k_new qv_new with
-    h | ⟨hlt, nd, _, h⟩ | ⟨rfl, ln, _, h⟩
-  exacts [h.symm ▸ ⟨rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩,
-    h.symm ▸ st.untouched_updateInner h2L hlt uL nd,
-    h.symm ▸ st.untouched_updateLeaf uL ln]
+      (st.replaceAtNode scheme L h2L hLL uL wait' k_old k_new qv_new).leaves u = st.leaves u) :=
+  (st.replaceAtNode_frame scheme h2L hLL uL wait' k_old k_new qv_new).2.2
+
+/-- At an inner level `2 ≤ L < P.depth`, `removeWaitAtNode` updates only the waiting list of
+`st.inner L h2 hlt u`. -/
+theorem removeWaitAtNode_inner (st : P.TreeState) {L : ℕ} (h2 : 2 ≤ L) (hlt : L < P.depth)
+    (u : Fin (P.numNodes L)) (k : Fin (2 ^ P.idBits L)) :
+    st.removeWaitAtNode L h2 hlt.le u k =
+      st.updateInner L h2 hlt u
+        { st.inner L h2 hlt u with wait := (st.inner L h2 hlt u).wait.remove k } := by
+  dsimp only [removeWaitAtNode]
+  rw [dite_eq_left hlt]
+
+/-- At the leaf level `P.depth`, `removeWaitAtNode` updates only the waiting list of
+`st.leaves u`. -/
+theorem removeWaitAtNode_depth (st : P.TreeState) (u : Fin (P.numNodes P.depth))
+    (k : Fin (2 ^ P.idBits P.depth)) :
+    st.removeWaitAtNode P.depth P.two_le_depth le_rfl u k =
+      st.updateLeaf u
+        { st.leaves u with
+          leafMeta :=
+            { (st.leaves u).leafMeta with wait := (st.leaves u).leafMeta.wait.remove k } } := by
+  simp only [removeWaitAtNode, lt_irrefl, ↓reduceDIte, removeWaitLeafAt]
+
+/-- At an inner level `2 ≤ L < P.depth`, `replaceAtNode` on a present `k_old` and fresh `k_new`
+reduces to `updateInner` with `wait'` and `StorageTable.replace`. -/
+theorem replaceAtNode_inner_of_mem
+    (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
+    (st : P.TreeState) {L : ℕ} (h2 : 2 ≤ L) (hlt : L < P.depth)
+    (u : Fin (P.numNodes L))
+    (wait' : WaitingList (P.idBits L) (P.idBits (L - 1)) (P.waitCap L))
+    (k_old k_new : Fin (2 ^ P.idBits L))
+    (qv_new : Fin (P.quotUniv L) × Fin P.valBound)
+    (hold : k_old ∈ (st.inner L h2 hlt u).table.tableMeta.dom)
+    (hnew : k_new ∉ (st.inner L h2 hlt u).table.tableMeta.dom.erase k_old) :
+    st.replaceAtNode scheme L h2 hlt.le u wait' k_old k_new qv_new =
+      st.updateInner L h2 hlt u
+        { st.inner L h2 hlt u with
+          wait := wait'
+          table := (st.inner L h2 hlt u).table.replace k_old k_new qv_new hold hnew } := by
+  dsimp only [replaceAtNode]
+  rw [dite_eq_left hlt]
+  dsimp only [replaceInnerAt]
+  rw [dite_eq_left ⟨hold, hnew⟩]
+
+/-- At the leaf level `P.depth`, `replaceAtNode` on a present `k_old` and fresh `k_new` reduces to
+`updateLeaf` with `LeafNode.replace`. -/
+theorem replaceAtNode_depth_of_mem
+    (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
+    (st : P.TreeState) (u : Fin (P.numNodes P.depth))
+    (wait' : WaitingList (P.idBits P.depth) (P.idBits (P.depth - 1)) (P.waitCap P.depth))
+    (k_old k_new : Fin (2 ^ P.idBits P.depth))
+    (qv_new : Fin (P.quotUniv P.depth) × Fin P.valBound)
+    (hold : k_old ∈ (st.leaves u).dom)
+    (hnew : k_new ∉ (st.leaves u).dom.erase k_old) :
+    st.replaceAtNode scheme P.depth P.two_le_depth le_rfl u wait' k_old k_new qv_new =
+      st.updateLeaf u ((st.leaves u).replace scheme wait' k_old k_new qv_new hold hnew) := by
+  dsimp only [replaceAtNode]
+  rw [dite_eq_right (lt_irrefl P.depth)]
+  dsimp only [replaceLeafAt]
+  rw [dite_eq_left ⟨hold, hnew⟩]
 
 end TreeSchedule.TreeState
 

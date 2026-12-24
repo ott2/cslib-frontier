@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.Quadrant
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
 import CslibFrontier.Foundations.BooleanAnalysis.InvarianceNoise
+import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
 import CslibFrontier.Foundations.MeasureTheory.Integral.CauchySchwarz
 import CslibFrontier.Foundations.MeasureTheory.Integral.Pi
 import CslibFrontier.Foundations.Probability.Gaussian.BorellOneDim
@@ -46,7 +47,7 @@ Given `f : (ι → Bool) → [0, 1]`:
 2. Let `G` be the Fourier multilinear expansion `multilinearEval (fourierCoeff g)` evaluated on
    standard Gaussians `z ~ γⁿ`. Then `E[G] = 𝔼 f` and `gaussianNoiseStability ρ G = Stab_ρ[g]`.
 3. Clip `G` to `[0, 1]` via `H(z) = max 0 (min 1 (G z))`. Unconditional Gaussian Borell
-   (`ProbabilityTheory.gaussianNoiseStability_le_gaussianQuadrant`) gives
+   (`Cslib.ForMathlib.ProbabilityTheory.gaussianNoiseStability_le_gaussianQuadrant`) gives
    `gaussianNoiseStability ρ H ≤ Λ_ρ(E[H], E[H])`.
 4. By Cauchy–Schwarz on `correlatedGaussianPi ι ρ` and Lipschitzness of `α ↦ Λ_ρ(α, α)`, moving
    between `G` and `H` costs at most `4 √E[dist(G, [0, 1])²]`.
@@ -90,6 +91,8 @@ universe u
 namespace Cslib.BitString
 
 open Finset MeasureTheory ProbabilityTheory Real Set
+open Cslib.ForMathlib.Fintype (expect_mem_Icc)
+open Cslib.ForMathlib.ProbabilityTheory (gaussianNoiseStability_le_gaussianQuadrant)
 open scoped BigOperators NNReal
 
 /-! ### Explicit parameters -/
@@ -314,11 +317,6 @@ private theorem cappedDistSq_le_sq_sub {R t y : ℝ} (hR : 0 ≤ R) (hy : y ∈ 
     _ = (t - y) ^ 2 := sq_abs _
 
 /-! ### Cube helpers -/
-
-private theorem expect_mem_Icc {ι : Type*} [Fintype ι] [DecidableEq ι] {f : (ι → Bool) → ℝ}
-    (hf : ∀ x, f x ∈ Icc (0 : ℝ) 1) : 𝔼 x, f x ∈ Icc (0 : ℝ) 1 :=
-  ⟨Finset.expect_nonneg fun x _ => (hf x).1,
-    (Finset.expect_le_expect fun x _ => (hf x).2).trans_eq (Fintype.expect_const 1)⟩
 
 private theorem expect_sub_expect_sq_le_one {ι : Type*} [Fintype ι] [DecidableEq ι]
     {f : (ι → Bool) → ℝ}

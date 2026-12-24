@@ -20,7 +20,8 @@ import Mathlib.Tactic.Ring
 
 This module formalizes the twisted Edwards curve `edwards25519`
 (`-x² + y² = 1 + d x² y²` over `Fp25519` with `d = -121665 / 121666`), its explicit isomorphism
-`toUntwistedEquiv` to `untwistedEdwards25519 : EdwardsCurve Fp25519`, its complete unified
+`toUntwistedEquiv` to `untwistedEdwards25519 : Cslib.ForMathlib.EdwardsCurve Fp25519`, its
+complete unified
 `AddCommGroup` law (`Ed25519Point`), the RFC 7748 Section 4.1 birational group isomorphism
 `toWeierstrassAddEquiv` to `curve25519.toWeierstrass.toAffine.Point`, and RFC 8032 Section 5.1.4
 extended homogeneous coordinates (`ExtPoint`).
@@ -42,7 +43,8 @@ extended homogeneous coordinates (`ExtPoint`).
 * [S. Josefsson and I. Liusvaara, *Edwards-Curve Digital Signature Algorithm (EdDSA)*, RFC 8032,
   January 2017][JosefssonLiusvaara2017], Sections 3 and 5.1.4.
 * [A. Langley, M. Hamburg and S. Turner, *Elliptic Curves for Security*, RFC 7748,
-  January 2016][LangleyHamburgTurner2016], Section 4.1.
+  January 2016][LangleyHamburgTurner2016], Section 4.1 (with
+  [Errata ID 4730](https://www.rfc-editor.org/errata/eid4730)).
 -/
 
 public section
@@ -50,6 +52,7 @@ public section
 namespace Cslib.Crypto.Ed25519
 
 open Cslib.Crypto Cslib.Crypto.Curve25519 WeierstrassCurve
+open Cslib.ForMathlib (EdwardsCurve)
 
 /-! ### Constants and field-theoretic properties -/
 
@@ -69,13 +72,15 @@ open Cslib.Crypto Cslib.Crypto.Curve25519 WeierstrassCurve
 /-- The canonical square root of `-1` in `Fp25519`. -/
 @[expose] def sqrtMinusOne : Fp25519 := (sqrtMinusOneNat : Fp25519)
 
-/-- Integer representative of `sqrt(-486664) mod p25519` matching the RFC 7748 Section 4.1
-birational base point correspondence. -/
+/-- Integer representative of the positive (even) square root `sqrt(-486664) mod p25519`
+matching the RFC 7748 Section 4.1 birational base point correspondence (as corrected by
+[RFC 7748 Errata ID 4730](https://www.rfc-editor.org/errata/eid4730)). -/
 @[expose] def birationalCNat : ℕ :=
-  51042569399160536130206135233146329284152202253034631822681833788666877215207
+  6853475219497561581579357271197624642482790079785650197046958215289687604742
 
 /-- The scaling factor `c = sqrt(-486664)` in `Fp25519` for the birational map between
-`edwards25519` and `curve25519` ([LangleyHamburgTurner2016], Section 4.1). -/
+`edwards25519` and `curve25519` ([LangleyHamburgTurner2016], Section 4.1, with
+[RFC 7748 Errata ID 4730](https://www.rfc-editor.org/errata/eid4730)). -/
 @[expose] def birationalC : Fp25519 := (birationalCNat : Fp25519)
 
 /-- `d25519Nat < p25519`. -/

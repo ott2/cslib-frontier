@@ -175,9 +175,11 @@ or functionality can proactively write a message to a subroutine output tape and
 directly. In {name}`exec`, only {name}`Environment` `Z` initiates steps: calling `(i, x)`
 immediately runs the party handler and returns `Option Out` (often `none` while a message is still
 in flight), while the adversary drives delivery and inspects permitted leakage by issuing explicit
-scheduling or polling queries on `BackQ` / `NetQ`. (Separately, `Push.PushSystem` provides a
-fixed-`m`, fuel-bounded push runner matching `exec` for the three-node embedding of `Z`, `A`, and
-the monolithic protocol under suitable query and fuel bounds.) Keeping the core activation order
+scheduling or polling queries on `BackQ` / `NetQ`. (Separately, `TypedPush.TypedSystem` and
+`TypedPush.ucTypedPushSystem` in `CslibFrontier/Crypto/Protocols/UC/TypedPush/` provide a
+statically typed, local-port, fuel-bounded single-token push engine matching `exec` for the
+three-role embedding of `Z`, `A`, and the monolithic protocol via `eval_exec_ucTypedPushSystem`
+under suitable query and fuel bounds.) Keeping the core activation order
 pull-driven makes every execution an algebraic `ProbComp Bool` tree with zero asynchronous
 scheduling ambiguity, at the cost that interactive protocols must be written in polling style and
 no automatic equivalence to Canetti's push ITM scheduling is claimed.
@@ -900,7 +902,9 @@ static, single-session layer exposing a shared setup oracle directly to _all_ pa
 adversary/simulator, and the environment `Z` simultaneously. Shared-setup composition
 {name}`GRealizes.compose` still holds under {name}`GRealizes`, but non-programmability strictly
 separates global from local setup: {name}`localCoinProto` UC-realizes {name}`indepCoinFunc` with
-zero error when `coinSetup` is private, whereas {name}`coinReaderProto` _cannot_ GUC-realize
+zero error when `coinSetup` is exposed as a local CRS ({name}`localCoinCRS`, where
+{name}`localCoinSim` reads `r` from `indepCoinFunc.onBackdoor` and programs the simulated local
+CRS), whereas {name}`coinReaderProto` _cannot_ GUC-realize
 {name}`indepCoinFunc` when `coinSetup` is global ({name}`not_gRealizes_coinSetup`), because `Z`
 queries `coinSetup` directly and checks equality with party `0`'s output:
 
@@ -941,18 +945,22 @@ pinpoints the sharp boundary between local programmable ROs, global non-programm
 3. *Non-programmable `G_RO` and `G_oRO` impossibilities* (`ImpossibilityGRO`, `ImpossibilityGORO`):
    placing the random oracle into a shared non-programmable global setup ({name}`gRO` or observable
    {name}`goroSetup`, built on {name}`ObservableRO.obsResource`) breaks GUC realization under server
-   compromise (`C = {0}`) ({name}`not_gRealizes_pakeToApakeGRO` and
-   {name}`not_gRealizes_pakeToApakeGORO`), because the simulator must hand the corrupted server a
-   password file before learning `pw` and cannot later program the global oracle at
-   `(uid, salt, pw)`. Positive pre-compromise extraction in the observable `G_oRO` model is tracked
-   as follow-up work.
+   compromise (`C = {0}`) ({name}`not_gRealizes_pakeToApakeGRO`, authenticated
+   {name}`not_authEmulatesWithin_pakeToApakeGORO`, and the raw-port corollary
+   {name}`not_gRealizes_pakeToApakeGORO` on
+   `GlobalPort.bindTarget (GlobalPort.inside Set.univ) (pakeToApakeGOROProtocol ...)`), because the
+   simulator must hand the corrupted server a password file before learning `pw` and cannot later
+   program the global oracle at `(uid, salt, pw)`. Positive pre-compromise extraction in the
+   observable `G_oRO` model is tracked as follow-up work.
 
 ```lean
 example {saltLen outLen keyLen kcLen : ℕ → ℕ}
     (hSalt : ∀ᶠ κ in Filter.atTop, κ ≤ saltLen κ)
     (hOut : ∀ᶠ κ in Filter.atTop, κ ≤ outLen κ)
     (hKc : ∀ᶠ κ in Filter.atTop, κ ≤ kcLen κ)
-    (outBits : ℕ) (hout : 1 ≤ outBits) :
+    (outBits : ℕ) (hout : 1 ≤ outBits)
+    (g : Polynomial ℕ) (ε : Polynomial ℕ → Polynomial ℕ → ℕ → ℝ≥0)
+    (hε : ∀ pA pZ, Negligible (ε pA pZ)) :
     Realizes (pakeToApakeStaticProtocol saltLen outLen keyLen kcLen)
         (fapakeStaticUniform keyLen) ∧
       ¬ Realizes (pakeToApakeLocalProtocol saltLen outLen keyLen kcLen)
@@ -960,14 +968,21 @@ example {saltLen outLen keyLen kcLen : ℕ → ℕ}
       ¬ GRealizes (gRO outLen)
         (pakeToApakeGROProtocol saltLen keyLen kcLen)
         (fapakeUniform keyLen) ∧
-      ¬ GRealizes (goroSetup outBits)
+      ¬ GlobalPort.AuthEmulatesWithin (goroSetup outBits)
+        ProgrammableRO.Position.party
         (pakeToApakeGOROProtocol outBits true saltLen keyLen kcLen)
+        (fapakeUniform keyLen).toGlobalProtocol g ε ∧
+      ¬ GRealizes (goroSetup outBits)
+        (GlobalPort.bindTarget (GlobalPort.inside Set.univ)
+          (pakeToApakeGOROProtocol outBits true saltLen keyLen kcLen))
         (fapakeUniform keyLen) :=
   ⟨realizes_pakeToApakeStatic hSalt hOut hKc,
    not_realizes_pakeToApakeLocal_fapake saltLen outLen keyLen kcLen,
    not_gRealizes_pakeToApakeGRO saltLen outLen keyLen kcLen
      ((hOut.and (Filter.eventually_ge_atTop 1)).mono fun _ h =>
        le_trans h.2 h.1),
+   not_authEmulatesWithin_pakeToApakeGORO outBits hout true
+     saltLen keyLen kcLen g ε hε,
    not_gRealizes_pakeToApakeGORO outBits hout true saltLen keyLen kcLen⟩
 ```
 

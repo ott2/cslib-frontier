@@ -33,8 +33,9 @@ Renfei Zhou, *Dynamic Dictionary with Subconstant Wasted Bits per Key* ([LiLiang
 ## Main results
 
 * `TreeSchedule.SeedAssignment.primCoordAt_congr_ancestors`,
-  `TreeSchedule.SeedAssignment.activeAt_congr_ancestors`: ancestor-only dependence of routed
-  primitive IDs and active key sets at level `ℓ` (`Section 5.5`).
+  `TreeSchedule.SeedAssignment.quotAt_congr_ancestors`,
+  `TreeSchedule.SeedAssignment.activeAt_congr_ancestors`: strict-ancestor-only dependence of
+  routed primitive IDs, quotients, and active key sets at level `ℓ` (`Section 5.5`).
 * `TreeSchedule.SeedAssignment.activeAt_erase`,
   `TreeSchedule.SeedAssignment.activeAt_insert`: exact characterizations of `activeAt` under
   single-key `erase` and `insert`.
@@ -650,6 +651,15 @@ noncomputable def primCoordAt (seeds : P.SeedAssignment) :
     seeds.primCoordAt 1 h1 x = seeds.primZeroToOneEquiv (P.paddedToPrimZeroEquiv x) := by
   rfl
 
+/-- At level `m + 2 ≤ depth`, `primCoordAt` applies `routeIdToPrimEquiv` to
+`(c.node, c.id)` from `levelCoordEquiv (m + 1)`. -/
+theorem primCoordAt_succ_succ (seeds : P.SeedAssignment) {m : ℕ} (hm : m + 2 ≤ P.depth)
+    (x : Fin P.paddedUniv) :
+    let c := seeds.levelCoordEquiv (m + 1) (Nat.succ_pos m) (Nat.le_of_succ_le hm) x
+    seeds.primCoordAt (m + 2) hm x =
+      seeds.routeIdToPrimEquiv (Nat.succ_pos m) (Nat.lt_of_succ_le hm) (c.node, c.id) := by
+  rfl
+
 /-- Node reached by `x : Fin P.paddedUniv` at level `0 ≤ ℓ ≤ depth`. -/
 @[expose] noncomputable def nodeAt (seeds : P.SeedAssignment) (ℓ : ℕ) (hℓ : ℓ ≤ P.depth)
     (x : Fin P.paddedUniv) : Fin (P.numNodes ℓ) := (seeds.primCoordAt ℓ hℓ x).1
@@ -940,6 +950,47 @@ theorem levelCoordEquiv_congr_ancestors {s₁ s₂ : P.SeedAssignment} {ℓ : �
       have hp1 : (s₁.primCoordAt (k + 2) hℓ x).1 = u := hnx
       have hp2 : (s₂.primCoordAt (k + 2) hℓ x).1 = u := hn2
       rw [hp1, hp2, hs_cur, hprim]
+
+/-- Level-`ℓ` quotient congruence when `s₁, s₂` agree at all strict ancestors
+`(j, ancestorAt hj u)` (`j < ℓ`) of `u`: unlike `levelCoordEquiv_congr_ancestors`, agreement on the
+level-`ℓ` seed is not needed because the level-`ℓ` ID compressor leaves the right coordinate of
+`primCoordAt ℓ` unchanged. -/
+theorem quotAt_congr_ancestors {s₁ s₂ : P.SeedAssignment} {ℓ : ℕ} (h1 : 1 ≤ ℓ)
+    (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
+    (hanc : ∀ (j : ℕ) (hj : j < ℓ),
+      s₁.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u) =
+        s₂.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u))
+    (x : Fin P.paddedUniv) (hnx : s₁.nodeAt ℓ hℓ x = u) :
+    s₁.quotAt ℓ h1 hℓ x = s₂.quotAt ℓ h1 hℓ x := by
+  rcases ℓ with _ | _ | k
+  · exact (Nat.not_succ_le_zero 0 h1).elim
+  · have hprim : s₁.primCoordAt 1 hℓ x = s₂.primCoordAt 1 hℓ x :=
+      (primCoordAt_congr_ancestors hℓ u hanc x).2 hnx
+    change (s₁.primOneToCoordOneEquiv (s₁.primCoordAt 1 hℓ x)).quot =
+      (s₂.primOneToCoordOneEquiv (s₂.primCoordAt 1 hℓ x)).quot
+    rw [primOneToCoordOneEquiv_apply, primOneToCoordOneEquiv_apply, ← hprim]
+    rfl
+  · have hm_lt : k + 1 < P.depth := Nat.lt_of_succ_le hℓ
+    have hprim : s₁.primCoordAt (k + 2) hℓ x = s₂.primCoordAt (k + 2) hℓ x :=
+      (primCoordAt_congr_ancestors hℓ u hanc x).2 hnx
+    have heq_m := levelCoordEquiv_congr_ancestors (s₁ := s₁) (s₂ := s₂)
+      (Nat.succ_pos k) hm_lt.le (P.parentNode (k + 1) u)
+      (fun j hj => by
+        rw [← P.ancestorAt_succ hj u]
+        exact hanc j (Nat.lt_succ_of_le hj))
+      x ((s₁.parentNode_nodeAt hℓ x).symm.trans (congrArg (P.parentNode (k + 1)) hnx))
+    obtain ⟨-, -, hr1⟩ := s₁.primSuccToIdRemEquiv_apply (Nat.succ_pos k) hm_lt
+      (s₁.primCoordAt (k + 2) hℓ x)
+    obtain ⟨-, -, hr2⟩ := s₂.primSuccToIdRemEquiv_apply (Nat.succ_pos k) hm_lt
+      (s₁.primCoordAt (k + 2) hℓ x)
+    dsimp only [quotAt]
+    rw [s₁.levelCoordEquiv_succ (Nat.succ_pos k) hm_lt,
+      s₂.levelCoordEquiv_succ (Nat.succ_pos k) hm_lt,
+      Equiv.trans_apply, Equiv.trans_apply, stepCoordEquiv_apply, stepCoordEquiv_apply]
+    dsimp only
+    rw [← s₁.primCoordAt_succ_succ hℓ x, ← s₂.primCoordAt_succ_succ hℓ x, ← hprim]
+    apply congrArg (fun p => quotMergeEquiv (P := P) (Nat.succ_pos k) p)
+    exact Prod.ext (congrArg LevelCoord.quot heq_m) (Fin.ext (hr1.trans hr2.symm))
 
 /-- Global seed-goodness invariant on an active padded set `S`: `#S ∈ [nLow 0, nHigh 0]` and
 every node `(ℓ, u)` (`0 ≤ ℓ ≤ depth`) satisfies `IsGoodNodeSeed` on `primSetAt S ℓ hℓ u`. -/

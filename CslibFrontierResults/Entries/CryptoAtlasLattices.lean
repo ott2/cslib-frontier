@@ -63,7 +63,8 @@ section
 open Cslib.Crypto.Homomorphic.GSW.DepthParameters
 
 register_result "gsw-bootstrappable-leveled-and-fhe" where
-  title := "GSW decryption circuits yield bootstrappability, leveled FHE, and circular-secure FHE"
+  title := "GSW decryption circuits yield bootstrappability, leveled FHE from Decision LWE, \
+    and IND-CPA FHE assuming circular security"
   topic := "cryptography"
   sources := [
     { paper := Gentry2009,
@@ -81,11 +82,13 @@ register_result "gsw-bootstrappable-leveled-and-fhe" where
   review := .recorded
   scope := "Constructs uniformly polynomial-time-generated logarithmic-depth GSW decryption \
     circuits fitting DepthParameters.depthBudget (quasi-polynomial modulus 2^(16384 * t^2) with \
-    t = 1 + ⌈log₂(λ + 2)⌉, including two-copy NAND augmentation), certifies Scheme.Bootstrappable, \
-    and instantiates Gentry's bootstrapping to obtain leveled FHE under DecisionLWE alone \
-    (exists_leveled_of_decisionLWE) and fixed-key FHE under DecisionLWE plus one-key \
-    Encryption.CircularSecure (fullyHomomorphic_of_decisionLWE_of_circularSecure). Does not \
-    assert circuit privacy or worst-case lattice reductions."
+    t = 1 + ⌈log₂(λ + 2)⌉, centered-binomial noise LWE.noiseLaw (width λ) (noise λ) with \
+    dimension λ = noise λ = λ + 1, and two-copy NAND augmentation), certifies \
+    Scheme.Bootstrappable, and instantiates Gentry's bootstrapping to obtain IND-CPA leveled FHE \
+    under DecisionLWE alone (exists_leveled_of_decisionLWE) and IND-CPA (not circular-secure) \
+    fixed-key FHE under DecisionLWE plus one-key Encryption.CircularSecure on the base GSW \
+    scheme (fullyHomomorphic_of_decisionLWE_of_circularSecure). Does not assert circular \
+    security of the bootstrapped scheme, circuit privacy, or worst-case lattice reductions."
 
 end
 
@@ -138,11 +141,13 @@ register_result "regev-pke-ind-cpa-and-lor-cpa-from-lwe" where
   topic := "cryptography"
   sources := [
     { paper := Regev2009,
-      theorem := unverified,
-      locator := "Section 5" },
+      theorem := "Section 5 encryption scheme, Claim 5.3, and Lemma 5.4 (power-of-two modulus \
+        2^w, composite for w ≥ 2, and centered-binomial noise variant)",
+      locator := "May 2, 2009 author PDF, Section 5, printed pp. 31–35 (PDF pp. 31–35)" },
     { paper := Peikert2016,
-      theorem := unverified,
-      locator := "Section 5.2.1" }
+      theorem := "Section 5.2.1 (Regev's LWE cryptosystem IND-CPA hybrid proof; power-of-two \
+        modulus 2^w and centered-binomial noise specialization)",
+      locator := "Feb. 17, 2016 author PDF, Section 5.2.1, printed pp. 35–37 (PDF pp. 37–39)" }
   ]
   theorems := [
     Cslib.Crypto.Regev.advantage_game_le,
@@ -151,12 +156,28 @@ register_result "regev-pke-ind-cpa-and-lor-cpa-from-lwe" where
     Cslib.Crypto.Regev.lorGameSerialized_advantage_le_two_mul,
     Cslib.Crypto.Regev.lorIndCPA_of_decisionLWE
   ]
-  review := .recorded
-  scope := "For the serialized binary Regev encryption algorithms over modulus 2^w with leftover-\
-    hash margin (n + 1) * w + 2 * λ ≤ m, proves concrete and asymptotic single-challenge IND-CPA \
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent audit at commit ae3f2055fa on 2026-12-23 by \
+    Gemini (separate-context audit, reviewer-gemini-pr21495, @SamuelSchlesinger; 0 human \
+    reviews, not human review; 6-point check on \
+    https://github.com/cslib-community/cslib-frontier/pull/21495) against Regev2009 \
+    (https://cims.nyu.edu/~regev/papers/qcrypto.pdf, May 2, 2009 author PDF, 37 pp., SHA-256 \
+    15cfcb652725246f647a07bf9e993e723daa9207270fb688d342afbf51a0a656: Section 5 scheme pp. \
+    31–32, Claim 5.3 p. 33, Lemma 5.4 pp. 34–35; printed = PDF pp.) and Peikert2016 \
+    (https://web.eecs.umich.edu/~cpeikert/pubs/lattice-survey.pdf, Feb. 17, 2016 author PDF, \
+    90 pp., SHA-256 1a9802b66031a2b863fd498a5de4a71cdb1bd46ac1d47dc1f4a67ae341357488: Section \
+    5.2.1 printed pp. 35–37 / PDF pp. 37–39). Checked all five Regev IND-CPA and adaptive \
+    LoR-CPA theorems; sources and scope explicitly disclose composite power-of-two modulus 2^w \
+    (for w ≥ 2) and centered-binomial noise LWE.noiseLaw (w k) (η k)."
+  scope := "For the serialized binary Regev encryption algorithms over power-of-two modulus 2^w \
+    (composite for w ≥ 2, vs. Regev 2009 Section 5's prime p) with centered-binomial noise \
+    LWE.noiseLaw (w k) (η k) (rather than Regev 2009's rounded Gaussian Ψ̄_α or Peikert 2016's \
+    arbitrary error law χ; matching dual-regev-pke-ind-cpa-from-lwe below) and leftover-hash \
+    margin (n + 1) * w + 2 * λ ≤ m, proves concrete and asymptotic single-challenge IND-CPA \
     (loss 2 plus hidingError = √(2^((n+1)*w) / 2^m)) and adaptive Q-query left-or-right IND-CPA \
-    from DecisionLWE via certified uniform strict-PPT reductions: lorGameSerialized_advantage_le \
-    bounds by the sum of the false and true distinguisher advantages plus Q * hidingError, while \
+    from DecisionLWE with centered-binomial noise LWE.noiseLaw (w k) (η k) via certified uniform \
+    strict-PPT reductions: lorGameSerialized_advantage_le bounds by the sum of the false and \
+    true distinguisher advantages plus Q * hidingError, while \
     lorGameSerialized_advantage_le_two_mul gives the single-distinguisher factor-2 bound."
 
 register_result "dual-regev-pke-ind-cpa-from-lwe" where
@@ -186,14 +207,23 @@ register_result "prime-lwe-normal-form-reduction-step" where
   sources := [
     { paper := Peikert2016,
       theorem := "Normal-form reduction (prime-modulus fixed-batch step)",
-      locator := "Feb. 17, 2016 author PDF, Section 4.2.1, printed p. 23" }
+      locator := "Feb. 17, 2016 author PDF, Section 4.2.1, printed p. 23 (PDF p. 25)" }
   ]
   theorems := [
     Cslib.Crypto.PrimeLWE.advantage_errorSecret_le_four_mul_normalDecisionReduction,
     Cslib.Crypto.PrimeLWE.decisionNormalForm_of_primeDecisionLWE,
     Cslib.Crypto.PrimeLWE.succProbability_searchGameErrorSecret_le_four_mul_normalSearchReduction
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent audit at commit ae3f2055fa on 2026-12-23 by \
+    Gemini (separate-context audit, reviewer-gemini-pr21495, @SamuelSchlesinger; 0 human \
+    reviews, not human review; 6-point check on \
+    https://github.com/cslib-community/cslib-frontier/pull/21495) against Peikert2016 \
+    (https://web.eecs.umich.edu/~cpeikert/pubs/lattice-survey.pdf, Feb. 17, 2016 author PDF, \
+    90 pp., SHA-256 1a9802b66031a2b863fd498a5de4a71cdb1bd46ac1d47dc1f4a67ae341357488: Section \
+    4.2.1 Normal form, printed p. 23 / PDF p. 25, with syntactic note on printed p. 24 / PDF \
+    p. 26). Checked all three PrimeLWE normal-form theorems; title and scope explicitly disclose \
+    the prime-modulus fixed-batch factor-4 abort step."
   scope := "Intermediate step after Peikert (2016) Section 4.2.1 using certified uniform strict-\
     PPT leading-block Gauss–Jordan reductions on encMatrix-framed binary words. Material \
     deviations: (1) prime modulus q computable in binary polynomial time rather than arbitrary \
@@ -210,7 +240,7 @@ register_result "prime-lwe-worst-case-search-to-decision-step" where
   sources := [
     { paper := Regev2009,
       theorem := "Lemmas 4.1 and 4.2 (classical prime-modulus step)",
-      locator := "May 2, 2009 author PDF, Section 4, pp. 30–31" }
+      locator := "May 2, 2009 author PDF, Section 4, printed pp. 30–31 (PDF pp. 30–31)" }
   ]
   theorems := [
     Cslib.Crypto.PrimeLWE.goodSecretFraction_ge_of_advantage,
@@ -218,7 +248,16 @@ register_result "prime-lwe-worst-case-search-to-decision-step" where
     Cslib.Crypto.PrimeLWE.exists_worstCaseSearchSolver_of_not_primeDecisionLWE,
     Cslib.Crypto.PrimeLWE.primeDecisionLWE_of_worstCaseSearch
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent audit at commit ae3f2055fa on 2026-12-23 by \
+    Gemini (separate-context audit, reviewer-gemini-pr21495, @SamuelSchlesinger; 0 human \
+    reviews, not human review; 6-point check on \
+    https://github.com/cslib-community/cslib-frontier/pull/21495) against Regev2009 \
+    (https://cims.nyu.edu/~regev/papers/qcrypto.pdf, May 2, 2009 author PDF, 37 pp., SHA-256 \
+    15cfcb652725246f647a07bf9e993e723daa9207270fb688d342afbf51a0a656: Section 4 Lemmas 4.1 and \
+    4.2, printed pp. 30–31 / PDF pp. 30–31). Checked all four PrimeLWE search-to-decision \
+    theorems; title and scope explicitly disclose unary poly-time prime q and exclusion of the \
+    quantum GapSVP/SIVP reduction."
   scope := "Classical prime-modulus search-to-decision intermediate step for unary polynomial-time \
     n, m, q, t (prime q) against uniform strict-PPT word adversaries with approximate modular \
     sampling: goodSecretFraction_ge_of_advantage proves Markov good-secret density (Lemma 4.1 \
@@ -308,14 +347,24 @@ register_result "micciancio-peikert-gaussian-free-cca2-step" where
   review := .recorded
   scope := "Asymptotic word-level intermediate step for a Dual-Regev, Gaussian-free, single-bit \
     (Bool) variant of Micciancio–Peikert trapdoor encryption over q = 2^w using uniform {0, 1} \
-    trapdoors, centered-binomial LWE noise, dyadic-box interval smudging (κ ≤ b1), leftover-hash \
-    margin w * n + 2 * κ ≤ mbar, and Galois-ring FRD matrices from irreducible 𝔽₂[X] polynomials \
-    fCoeffs: certifies exact correctness on valid tags (wordTagPKE_correct_valid, \
-    word_cca2_correct_valid), uniform strict-PPT honest-party efficiency (isEfficient_wordTagPKE), \
-    WordTagPKE.SelTagCCA under standard DecisionLWE (selTagCCA_of_decisionLWE), and \
+    trapdoors, centered-binomial LWE noise, dyadic-box interval smudging (Negligible (fun κ => \
+    1 / 2^b1 κ)), inversion margin 4 * (2^b1 + mbar * η) < 2^w (and 4 * η < 2^w for correctness), \
+    leftover-hash margin w * n + 2 * κ ≤ mbar, and Galois-ring FRD matrices from caller-supplied \
+    poly-time irreducible 𝔽₂[X] polynomials fCoeffs: certifies exact correctness on valid tags \
+    (wordTagPKE_correct_valid, word_cca2_correct_valid, the latter requiring encodeVK to map \
+    supported OTS verification keys into valid nonzero n-bit tags, forcing |supp(vk)| < 2^n under \
+    injective encodeVK and hence n = ω(log κ) for OneTimeSUFCMA), uniform strict-PPT honest-party \
+    efficiency of wordTagPKE (isEfficient_wordTagPKE, with generic CHK efficiency in \
+    TagCHK.Word), WordTagPKE.SelTagCCA under the library's DecisionLWE predicate in the \
+    superpolynomial/subexponential modulus-to-noise regime (selTagCCA_of_decisionLWE), and \
     Encryption.INDCCA2 via the CHK/Kiltz transform from DecisionLWE plus \
     WordSignatureScheme.OneTimeSUFCMA and poly-time injective encodeVK (indcca2_of_decisionLWE). \
-    Does not formalize coset encoding or discrete-Gaussian MP12 encryption (#5293, #13172)."
+    Interval smudging, hmargin, and unary poly-time η force superpolynomial q / η = 2^w / η \
+    (at least quasipolynomial for b1 = Θ((log κ)^2), and exponential 2^Ω(κ) with q ≥ 2^(κ+3) \
+    under κ ≤ b1, requiring n = ω(κ) such as n = Θ(κ^2) for subexponential-in-n LWE because \
+    n = O(κ) is vulnerable to poly-time lattice reduction), strictly stronger than \
+    Micciancio–Peikert 2012 Theorem 6.3's polynomial-modulus LWE. Does not formalize coset \
+    encoding or discrete-Gaussian MP12 encryption (#5293, #13172)."
 
 register_result "bfv-rlwe-mul-and-one-time-indistinguishability" where
   title := "BFV Ring-LWE multiplication correctness and one-time fixed-message symmetric \
@@ -456,7 +505,8 @@ register_result "threshold-fhe-one-round-smudging-simulation" where
     distributed key generation (DKG) are outside scope."
 
 register_result "bdlop-commitment-relaxed-binding-msis" where
-  title := "BDLOP lattice commitment relaxed-opening binding reduction to Hermite Module-SIS"
+  title := "BDLOP lattice commitment relaxed-opening binding concrete reduction step to Hermite \
+    Module-SIS"
   topic := "cryptography"
   sources := [
     { paper := BaumDLOP2018,
@@ -486,14 +536,23 @@ register_result "bdlop-commitment-hiding-module-lwe" where
   theorems := [
     Cslib.Crypto.bdlop_hiding_advantage_le_moduleLWE,
     Cslib.Crypto.bdlop_hiding_indistinguishable_uniform,
-    Cslib.Crypto.bdlop_hiding_indistinguishable
+    Cslib.Crypto.bdlop_hiding_indistinguishable,
+    Cslib.Crypto.isPPT_bdlopAdaptiveHidingDistinguisher,
+    Cslib.Crypto.bdlop_adaptive_hiding
   ]
   review := .recorded
-  scope := "Proves exact concrete game-equivalence hiding (bdlop_hiding_advantage_le_moduleLWE) \
-    and asymptotic non-adaptive hiding for fixed polynomial-time computable message families (from \
-    uniform in bdlop_hiding_indistinguishable_uniform, and between any two fixed poly-time message \
-    families m₀, m₁ in bdlop_hiding_indistinguishable) under DecisionModuleLWEWith via a certified \
-    uniform strict-PPT word processor bdlopHidingWordProc."
+  scope := "Under DecisionModuleLWEWith, proves asymptotic two-stage adaptive chosen-message \
+    computational hiding (bdlop_adaptive_hiding) against uniform strict-PPT \
+    Encryption.AdversaryOf (List (List ℕ)) adversaries via the certified uniform strict-PPT \
+    distinguisher bdlopAdaptiveHidingDistinguisher (isPPT_bdlopAdaptiveHidingDistinguisher) and \
+    uniform-translation invariance of t₂ from bdlop_hiding_indistinguishable_uniform at m = 0, \
+    alongside non-adaptive asymptotic hiding for fixed deterministic poly-time message families \
+    (bdlop_hiding_indistinguishable_uniform and bdlop_hiding_indistinguishable via \
+    BDLOP.bdlopHidingWordProc) and a concrete <= hiding bound \
+    (bdlop_hiding_advantage_le_moduleLWE, proved from exact game equalities using an uncertified \
+    ProbComp.uniform reduction over ZMod q). All hiding games and ensembles draw systematic keys \
+    from exact-uniform bdlopSystematicKeyLaw and arbitrary randomness laws (r₁Law, r₂Law, r₃Law) \
+    without fair-coin PPT KeyGen or Commit samplers."
 
 register_result "labrador-one-round-coordinate-star-extraction" where
   title := "Generic 1-round LaBRADOR coordinate-star relaxed extraction and JL soundness"
@@ -508,7 +567,17 @@ register_result "labrador-one-round-coordinate-star-extraction" where
     Cslib.Crypto.Protocols.Labrador.finalizeJL_sound,
     Cslib.Crypto.Protocols.Labrador.jlFailure_prob_le
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent audit at commit ae3f2055fa on 2026-12-23 by \
+    Gemini (separate-context audit, reviewer-gemini-pr21495, @SamuelSchlesinger; 0 human \
+    reviews, not human review; audit record on \
+    https://github.com/cslib-community/cslib-frontier/pull/21495) of library-original \
+    (original := true; no external source locators claimed) 1-round LaBRADOR coordinate-star \
+    relaxed extraction and JL soundness theorems (extractCRound_sound, \
+    collideFoldBundles_sound, omega_bad_fraction_le, psi_bad_fraction_le, finalizeJL_sound, \
+    jlFailure_prob_le) and opened definitions in \
+    CslibFrontier.Crypto.Protocols.Labrador.Protocol. Title and scope accurately restrict to \
+    generic 1-round non-ZK coordinate-star extraction."
   scope := "Library-original explicit-constant 1-round relaxed extraction for the non-ZK LaBRADOR \
     folding step over any SplittingRingSpec (motivated by Beullens–Seiler, CRYPTO 2023; no \
     external theorem locators claimed): extracts r relaxed openings with r-independent norm \
@@ -518,31 +587,38 @@ register_result "labrador-one-round-coordinate-star-extraction" where
     Covers a single folding round without multi-round forking or recursion."
 
 register_result "lwe-block-matrix-growing-single-server-cpir" where
-  title := "Sublinear, efficient growing LWE block-matrix single-server computational PIR family"
+  title := "Nontrivial-communication, efficient growing LWE block-matrix single-server \
+    computational PIR family (with o(N) sublinearity when s * B = ω(n * w))"
   topic := "cryptography"
   original := true
   sources := []
   theorems := [
-    Cslib.Crypto.Protocols.PIR.Computational.lweBlockFamily_secure_sublinear_efficient
+    Cslib.Crypto.Protocols.PIR.Computational.lweBlockFamily_secure_nontrivial_efficient,
+    Cslib.Crypto.Protocols.PIR.Computational.lweBlockFamilyComm_isLittleO_dbBits
   ]
   review := .recorded
   scope := "Library-original asymptotic growing-family formalization of stateless one-round 2D \
     s κ × s κ block-matrix single-server computational PIR over ZMod (2^(w κ)) (motivated by \
     SimplePIR, Regev 2009, and Kushilevitz–Ostrovsky 1997; no external theorem locators claimed): \
-    for unary polynomial-time n, w, η, s, B satisfying the noise margin and eventual sublinearity \
-    condition 2 * (n κ + 1) * w κ < s κ * B κ, simultaneously proves zero-error correctness, \
-    adaptive chosen-index computational privacy over Fin (s κ ^ 2) under standard DecisionLWE with \
-    centered-binomial noise, worst-case wire bound 2 * s κ * (n κ + 1) * w κ, eventual strict \
-    sublinearity below database bit size s κ ^ 2 * B κ, and full honest-party PPT/polynomial-time \
-    efficiency (IsEfficient)."
+    for unary polynomial-time n, w, η, s, B satisfying the noise margin and eventual \
+    nontrivial-communication condition 2 * (n κ + 1) * w κ < s κ * B κ, simultaneously proves \
+    zero-error correctness, adaptive chosen-index computational privacy over Fin (s κ ^ 2) under \
+    standard DecisionLWE with centered-binomial noise, worst-case wire bound \
+    2 * s κ * (n κ + 1) * w κ, eventual nontrivial communication strictly below database bit size \
+    s κ ^ 2 * B κ (lweBlockFamily_secure_nontrivial_efficient; C κ < s κ ^ 2 * B κ alone admits \
+    Θ(N) schedules), asymptotic o(s κ ^ 2 * B κ) sublinearity whenever \
+    2 * (n κ + 1) * w κ = o(s κ * B κ) (lweBlockFamilyComm_isLittleO_dbBits), and full \
+    honest-party PPT/polynomial-time efficiency (IsEfficient)."
 
 register_result "simplepir-offline-hint-multi-query-cpir" where
-  title := "Offline-hint SimplePIR fixed-shape multi-query adaptive computational PIR"
+  title := "Fixed-database offline-hint SimplePIR correctness and deterministic-adaptive \
+    multi-query LWE privacy (non-sublinear, uncertified runtime)"
   topic := "cryptography"
   original := true
   sources := []
   theorems := [
     Cslib.Crypto.Protocols.PIR.Computational.isCorrect_simplePIROfflineOnline,
+    Cslib.Crypto.Protocols.PIR.Computational.isStatCorrectFor_simplePIROfflineOnline,
     Cslib.Crypto.Protocols.PIR.Computational.simplePIROfflineOnline_multiQueryAdvantage_le,
     Cslib.Crypto.Protocols.PIR.Computational.isMultiQueryCompPrivate_simplePIROfflineOnline
   ]
@@ -552,8 +628,12 @@ register_result "simplepir-offline-hint-multi-query-cpir" where
     Vaikuntanathan, USENIX Security 2023, and Regev 2009; no external theorem locators claimed): \
     0 client setup upload, deterministic r * n κ * w κ-bit offline hint D * A on a shared public \
     CRS matrix A, c * w κ online upload and r * w κ online download per query, unbounded-query \
-    zero-error correctness (isCorrect_simplePIROfflineOnline), and concrete plus asymptotic \
+    zero-error correctness under the worst-case noise margin (isCorrect_simplePIROfflineOnline), \
+    Q-query statistical correctness with error Q * 2 exp(-(2^(w κ - B - 1))^2 / (η κ * c * \
+    (2^B - 1)^2)) for the protocol's own centered-binomial noise assuming only B < w κ \
+    (isStatCorrectFor_simplePIROfflineOnline, a library-original Hoeffding bound, not the \
+    source's noise analysis), and concrete plus asymptotic \
     uniform strict-PPT Q-query adaptive honest-but-curious privacy under standard DecisionLWE. \
-    Database dimensions (r, c, B), database D, and query count Q are fixed outside κ, adaptive \
-    strategies are deterministic, and honest-party machine runtime certificates remain open \
-    (#12909)."
+    Database dimensions (r, c, B), database D, and query count Q are fixed outside κ (so online \
+    communication (c + r) * w κ is not asymptotically sublinear in |D|), adaptive strategies are \
+    deterministic, and honest-party machine runtime certificates remain open (#12909)."

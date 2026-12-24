@@ -39,11 +39,7 @@ theorem halveMessages_mod_two (m : ℕ) : halveMessages m % 2 = 1 := by
   unfold halveMessages
   omega
 
-/-- Half of `halveMessages m` equals `(m / 2 + 1) / 2`. -/
-@[scoped grind =]
-theorem halveMessages_div_two (m : ℕ) : halveMessages m / 2 = (m / 2 + 1) / 2 := by
-  unfold halveMessages
-  omega
+attribute [scoped grind =] Cslib.Quantum.halveMessages_div_two
 
 /-- Predicate selecting valid initial `(v0, m0?)` configurations for an `m`-message verifier. -/
 @[expose] def initSupportPred {m : ℕ} {VReg MReg PReg : Type*}
@@ -263,17 +259,6 @@ theorem condState_reindexVec_unitaryEquiv {α β γ : Type*}
   · exact fun b' _ hb' => sum_eq_zero fun y' _ => by simp [h, hb']
 
 /-! ### Reindexing and measurement probabilities -/
-
-omit [DecidableEq ι] [DecidableEq κ] in
-/-- Measuring a reindexed state against a predicate pulls the predicate back along the bijection. -/
-theorem measureProb_reindexVec (e : ι ≃ κ) (ψ : EuclideanSpace ℂ ι)
-    (P : κ → Prop) [DecidablePred P] :
-    measureProb (reindexVec e ψ) (univ.filter P) =
-      measureProb ψ (univ.filter fun i => P (e i)) := by
-  unfold measureProb
-  rw [Finset.sum_filter, Finset.sum_filter]
-  exact (e.sum_comp fun k => if P k then ‖(reindexVec e ψ).ofLp k‖ ^ 2 else 0).symm.trans
-    (sum_congr rfl fun i _ => by simp [reindexVec_apply])
 
 omit [DecidableEq κ] in
 /-- Measuring a product state `|a⟩ ⊗ w` restricts the predicate to the `a`-slice. -/

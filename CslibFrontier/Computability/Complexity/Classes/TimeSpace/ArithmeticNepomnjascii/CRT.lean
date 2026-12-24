@@ -21,7 +21,9 @@ import Mathlib.Tactic.Ring
 # Fair-coin `PrTISP_RAM` and elementary CRT doubling sign-recovery engine
 
 Defines fair-coin unbounded-error probabilistic random-access time–space (`FairPrTISP_RAM`,
-`FairPrTIME_RAM`), proves the exact dyadic path-count identity `2 ^ T * randAcceptProb =
+with a single branch-independent write-footprint set covering all supported coin branches) and
+time-only (`FairPrTIME_RAM`, with no branch-independent union write-footprint bound), proves the
+exact dyadic path-count identity `2 ^ T * randAcceptProb =
 ∑ fairPathCount`, and establishes the elementary Chinese Remainder Theorem and dyadic doubling
 sign-recovery engine (Chebyshev prime-product lower bound, CRT circle identity, primitive-root
 discrete-log product formula, and dyadic band sign recovery) used by `ArithmeticNepomnjascii`
@@ -339,8 +341,11 @@ open Cslib.WordRAM
 
 variable {B : Basis} {r : ℕ} {α : Type} {enc : α ↪ List Bool}
 
-/-- Fair-coin variant of `PrRAMDecidesInTimeAndSpace`: every `Instr.rand dst src` executed along
-any supported path draws a fair coin (`regs src = 1`). -/
+/-- Fair-coin variant of `PrRAMDecidesInTimeAndSpace`: every supported coin branch halts cleanly
+within `time` instructions, all branches together write only inside a single branch-independent
+set `W` of cardinality `≤ space` (`RandRunsInWriteSet`), every executed `Instr.rand dst src`
+draws a fair coin (`regs src = 1`), and the program accepts with probability strictly exceeding
+`1 / 2` iff `a ∈ A` (ties reject). -/
 @[expose] def FairPrRAMDecidesInTimeAndSpace (p : Program B r) (encode : ℕ → α → List ℕ)
     (A : Set α) (time space : α → ℕ → ℕ) (allowed : α → ℕ → Prop) : Prop :=
   ∀ a w, allowed a w → InputFits w (encode w a) →
@@ -352,9 +357,11 @@ any supported path draws a fair coin (`regs src = 1`). -/
       (a ∈ A ↔ (1 / 2 : ℝ) < randAcceptProb w p (time a w) (encode w a))
 
 /-- **Fair-coin unbounded-error probabilistic random-access time–space (`FairPrTISP_RAM`).**
-Problems decided by strict majority by a fixed word-RAM program over basis `B` using only fair
-coins (`regs src = 1` on every executed `.rand dst src`), within `c * t n + c` instructions and
-at most `c * s n + c` written words at every word width `w ≥ logWidth k n`. -/
+Problems decided by strict majority by one fixed word-RAM program over basis `B` using only fair
+coins (`regs src = 1` on every executed `.rand dst src`), within `c * t n + c` instructions, with
+a single write-footprint set `W` of cardinality at most `c * s n + c` covering all memory words
+written across all supported random coin branches (`RandRunsInWriteSet`), at every word width
+`w ≥ logWidth k n`. -/
 @[expose, nolint defsWithUnderscore] def FairPrTISP_RAM (B : Basis) (enc : α ↪ List Bool)
     (t s : ℕ → ℕ) : Set (Set α) :=
   {A | ∃ c k, 0 < k ∧ ∃ (r : ℕ) (p : Program B r),
@@ -365,10 +372,38 @@ at most `c * s n + c` written words at every word width `w ≥ logWidth k n`. -/
     InputAdmissible (fun _ a => (enc a).map Bool.toNat)
       (fun a w => logWidth k (enc a).length ≤ w)}
 
-/-- **Fair-coin unbounded-error probabilistic random-access time (`FairPrTIME_RAM`).** -/
+/-- Fair-coin time-only variant of `FairPrRAMDecidesInTimeAndSpace`: every supported coin branch
+halts cleanly within `time` instructions, every executed `Instr.rand dst src` draws a fair coin
+(`regs src = 1`), and the program accepts with probability strictly exceeding `1 / 2` iff
+`a ∈ A` (ties reject), with no branch-independent union write-footprint bound. -/
+@[expose] def FairPrRAMDecidesInTime (p : Program B r) (encode : ℕ → α → List ℕ)
+    (A : Set α) (time : α → ℕ → ℕ) (allowed : α → ℕ → Prop) : Prop :=
+  ∀ a w, allowed a w → InputFits w (encode w a) →
+    RandHaltsWithin w p (.init (encode w a)) (time a w) ∧
+    RandFairCoins w p (time a w) (.running (.init (encode w a))) ∧
+    (a ∈ A ↔ (1 / 2 : ℝ) < randAcceptProb w p (time a w) (encode w a))
+
+/-- **Fair-coin unbounded-error probabilistic random-access time (`FairPrTIME_RAM`).** Problems
+decided by strict majority by one fixed word-RAM program over basis `B` using only fair coins
+(`regs src = 1` on every executed `.rand dst src`), within `c * t n + c` instructions at every
+word width `w ≥ logWidth k n`, with no branch-independent union write-footprint bound. -/
 @[expose, nolint defsWithUnderscore] def FairPrTIME_RAM (B : Basis) (enc : α ↪ List Bool)
     (t : ℕ → ℕ) : Set (Set α) :=
-  FairPrTISP_RAM B enc t t
+  {A | ∃ c k, 0 < k ∧ ∃ (r : ℕ) (p : Program B r),
+    FairPrRAMDecidesInTime p (fun _ a => (enc a).map Bool.toNat) A
+      (fun a _ => c * t (enc a).length + c)
+      (fun a w => logWidth k (enc a).length ≤ w) ∧
+    InputAdmissible (fun _ a => (enc a).map Bool.toNat)
+      (fun a w => logWidth k (enc a).length ≤ w)}
+
+/-- Every fair-coin probabilistic random-access time–space language belongs to
+`FairPrTIME_RAM`. -/
+theorem FairPrTISP_RAM_subset_FairPrTIME_RAM {t s : ℕ → ℕ} :
+    FairPrTISP_RAM B enc t s ⊆ FairPrTIME_RAM B enc t := by
+  rintro A ⟨c, k, hk, r, p, hp, hadm⟩
+  refine ⟨c, k, hk, r, p, fun a w hw hfit => ?_, hadm⟩
+  obtain ⟨_, hhalt, _, hfair, _, hiff⟩ := hp a w hw hfit
+  exact ⟨hhalt, hfair, hiff⟩
 
 /-- Every fair-coin probabilistic random-access time–space language belongs to `PrTISP_RAM`. -/
 theorem FairPrTISP_RAM_subset_PrTISP_RAM {t s : ℕ → ℕ} :
@@ -701,13 +736,17 @@ theorem crtInv_eq_pow_sub_two {P : Finset ℕ} (hP : ∀ q ∈ P, q.Prime) {p : 
 /-- Dyadic precision parameter `B(Y) = Nat.log2 (32 * Y) + 1`, guaranteeing `32 * Y < 2 ^ B(Y)`. -/
 @[expose] def crtPrecBits (Y : ℕ) : ℕ := Nat.log2 (32 * Y) + 1
 
-/-- Middle band `[3/32, 29/32)` in `B`-bit fixed-point arithmetic (`v < 2 ^ B`). -/
+/-- Middle band `[3/32, 29/32)` in `B`-bit fixed-point arithmetic (`v / 2 ^ B ∈ [3/32, 29/32)`),
+stated denominator-cleared without truncated subtraction so it holds for all `B : ℕ` and implies
+`v < 2 ^ B`. -/
 @[expose] def inMidBand (B v : ℕ) : Prop :=
-  3 * 2 ^ (B - 5) ≤ v ∧ v < 29 * 2 ^ (B - 5)
+  3 * 2 ^ B ≤ 32 * v ∧ 32 * v < 29 * 2 ^ B
 
-/-- Positive band `[3/32, 10/32)` in `B`-bit fixed-point arithmetic (`v < 2 ^ B`). -/
+/-- Positive band `[3/32, 10/32)` in `B`-bit fixed-point arithmetic (`v / 2 ^ B ∈ [3/32, 10/32)`),
+stated denominator-cleared without truncated subtraction so it holds for all `B : ℕ` and implies
+`v < 2 ^ B`. -/
 @[expose] def inPosBand (B v : ℕ) : Prop :=
-  3 * 2 ^ (B - 5) ≤ v ∧ v < 10 * 2 ^ (B - 5)
+  3 * 2 ^ B ≤ 32 * v ∧ 32 * v < 10 * 2 ^ B
 
 instance (B v : ℕ) : Decidable (inMidBand B v) :=
   inferInstanceAs (Decidable (_ ∧ _))
@@ -721,18 +760,18 @@ instance (B v : ℕ) : Decidable (inPosBand B v) :=
   ∑ p ∈ oddPrimesUpTo Y, (2 ^ B * crtResidue (oddPrimesUpTo Y) ((2 : ℤ) ^ k * X) p) / p
 
 private lemma inPosBand_imp_inMidBand {B v : ℕ} (hv : inPosBand B v) : inMidBand B v :=
-  ⟨hv.1, hv.2.trans (by linarith [Nat.two_pow_pos (B - 5)])⟩
+  ⟨hv.1, hv.2.trans (by linarith [Nat.two_pow_pos B])⟩
 
 private theorem crtDoublingSum_mod_bounds {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k : ℕ) :
     let B := crtPrecBits Y
     let v := crtDoublingSum Y B X k % 2 ^ B
     let α : ℚ := (2 : ℚ) ^ k * (X : ℚ) / (oddPrimorial Y : ℚ)
     ∃ m : ℤ,
-      (v : ℚ) ≤ 32 * (2 : ℚ) ^ (B - 5) * (α + (m : ℚ)) ∧
-      32 * (2 : ℚ) ^ (B - 5) * (α + (m : ℚ)) < (v : ℚ) + (2 : ℚ) ^ (B - 5) ∧
-      (0 : ℚ) < (2 : ℚ) ^ (B - 5) ∧
+      (v : ℚ) ≤ (2 : ℚ) ^ B * (α + (m : ℚ)) ∧
+      32 * ((2 : ℚ) ^ B * (α + (m : ℚ))) < 32 * (v : ℚ) + (2 : ℚ) ^ B ∧
+      (0 : ℚ) < (2 : ℚ) ^ B ∧
       (0 : ℚ) ≤ (v : ℚ) ∧
-      (v : ℚ) < 32 * (2 : ℚ) ^ (B - 5) := by
+      (v : ℚ) < (2 : ℚ) ^ B := by
   intro B v α
   have h32Y : 32 * Y < 2 ^ B := by
     rw [show B = Nat.log 2 (32 * Y) + 1 by simp [B, crtPrecBits, Nat.log2_eq_log_two]]
@@ -777,12 +816,12 @@ private theorem crtDoublingSum_mod_bounds {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k 
   let q : ℕ := crtDoublingSum Y B X k / 2 ^ B
   have hs_div : (crtDoublingSum Y B X k : ℚ) = (v : ℚ) + (2 : ℚ) ^ B * (q : ℚ) := by
     exact_mod_cast (Nat.mod_add_div (crtDoublingSum Y B X k) (2 ^ B)).symm
-  have hsub : 32 * (2 : ℚ) ^ (B - 5) * (α + ((K - (q : ℤ) : ℤ) : ℚ)) =
+  have hsub : (2 : ℚ) ^ B * (α + ((K - (q : ℤ) : ℤ) : ℚ)) =
       (2 : ℚ) ^ B * (α + (K : ℚ)) - (2 : ℚ) ^ B * (q : ℚ) := by
-    rw [← h2B, Int.cast_sub, Int.cast_natCast]
+    rw [Int.cast_sub, Int.cast_natCast]
     ring
   exact ⟨K - (q : ℤ), by linarith, by linarith, by positivity, Nat.cast_nonneg _,
-    by exact_mod_cast (Nat.mod_lt _ (Nat.two_pow_pos B)).trans_eq h2B_nat⟩
+    by exact_mod_cast Nat.mod_lt _ (Nat.two_pow_pos B)⟩
 
 private theorem band_of_pos {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k : ℕ)
     (hα0 : 0 < (2 : ℚ) ^ k * (X : ℚ) / (oddPrimorial Y : ℚ))
@@ -796,11 +835,11 @@ private theorem band_of_pos {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k : ℕ)
     · cast_nlinarith
     · rcases hcond with h8 | ⟨_, hmid2⟩ <;> cast_nlinarith
   rw [hm0, Int.cast_zero, add_zero] at hm1 hm2
-  refine ⟨?_, by exact_mod_cast (by nlinarith : ((crtDoublingSum Y (crtPrecBits Y) X k %
-      2 ^ crtPrecBits Y : ℕ) : ℚ) < 10 * (2 : ℚ) ^ (crtPrecBits Y - 5))⟩
+  refine ⟨?_, by exact_mod_cast (by nlinarith : 32 * ((crtDoublingSum Y (crtPrecBits Y) X k %
+      2 ^ crtPrecBits Y : ℕ) : ℚ) < 10 * (2 : ℚ) ^ crtPrecBits Y)⟩
   rcases hcond with h8 | ⟨hmid1, _⟩
-  · exact_mod_cast (by nlinarith : 3 * (2 : ℚ) ^ (crtPrecBits Y - 5) ≤
-      ((crtDoublingSum Y (crtPrecBits Y) X k % 2 ^ crtPrecBits Y : ℕ) : ℚ))
+  · exact_mod_cast (by nlinarith : 3 * (2 : ℚ) ^ crtPrecBits Y ≤
+      32 * ((crtDoublingSum Y (crtPrecBits Y) X k % 2 ^ crtPrecBits Y : ℕ) : ℚ))
   · exact hmid1
 
 private theorem band_of_neg {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k : ℕ)
@@ -814,10 +853,10 @@ private theorem band_of_neg {Y : ℕ} (hY : 1 ≤ Y) (X : ℤ) (k : ℕ)
     rcases lt_or_gt_of_ne hne with hlt | hgt <;> cast_nlinarith
   rw [hm1', Int.cast_one] at hm1 hm2
   refine ⟨fun ⟨_, hpos2⟩ => by cast_nlinarith, fun hle => ⟨?_, ?_⟩⟩
-  · exact_mod_cast (by nlinarith : 3 * (2 : ℚ) ^ (crtPrecBits Y - 5) ≤
-      ((crtDoublingSum Y (crtPrecBits Y) X k % 2 ^ crtPrecBits Y : ℕ) : ℚ))
-  · exact_mod_cast (by nlinarith : ((crtDoublingSum Y (crtPrecBits Y) X k %
-      2 ^ crtPrecBits Y : ℕ) : ℚ) < 29 * (2 : ℚ) ^ (crtPrecBits Y - 5))
+  · exact_mod_cast (by nlinarith : 3 * (2 : ℚ) ^ crtPrecBits Y ≤
+      32 * ((crtDoublingSum Y (crtPrecBits Y) X k % 2 ^ crtPrecBits Y : ℕ) : ℚ))
+  · exact_mod_cast (by nlinarith : 32 * ((crtDoublingSum Y (crtPrecBits Y) X k %
+      2 ^ crtPrecBits Y : ℕ) : ℚ) < 29 * (2 : ℚ) ^ crtPrecBits Y)
 
 private theorem oddPrimorial_le_two_pow_two_mul (Y : ℕ) : oddPrimorial Y ≤ 2 ^ (2 * Y) := by
   have h1 : oddPrimorial Y ≤ primorial Y :=
@@ -891,7 +930,7 @@ theorem crt_doubling_sign_recovery_iff {Y : ℕ} (hY : 1 ≤ Y) {X : ℤ}
     have hsum0 : crtDoublingSum Y B 0 k = 0 :=
       Finset.sum_eq_zero fun _ _ => by simp [crtResidue]
     rw [hsum0, Nat.zero_mod] at hposk
-    have := Nat.two_pow_pos (B - 5)
+    have := Nat.two_pow_pos B
     unfold inPosBand at hposk
     omega
   · refine iff_of_true hpos ?_

@@ -5,12 +5,14 @@ Authors: Samuel Schlesinger
 -/
 import VersoManual
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.NondeterministicSpace
+import CslibFrontier.Computability.Complexity.Classes.IP.PSPACE
 import CslibFrontier.Computability.Complexity.Classes.IP.Shamir
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Complement
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.USTCON
 import CslibFrontier.Computability.Complexity.Classes.PH.SipserLautemann
 import CslibFrontier.Computability.Complexity.Classes.Space.Nondeterministic.Savitch
+import CslibFrontier.Computability.Complexity.Classes.Space.TQBF
 import CslibFrontier.Computability.Complexity.Classes.ZPP
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 import CslibFrontier.Computability.PCP.Completeness
@@ -34,12 +36,14 @@ checkable proofs compose in one chain of inclusions and separations, without bri
 
 ```
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.NondeterministicSpace
+import CslibFrontier.Computability.Complexity.Classes.IP.PSPACE
 import CslibFrontier.Computability.Complexity.Classes.IP.Shamir
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.Complement
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.PolyTime
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.USTCON
 import CslibFrontier.Computability.Complexity.Classes.PH.SipserLautemann
 import CslibFrontier.Computability.Complexity.Classes.Space.Nondeterministic.Savitch
+import CslibFrontier.Computability.Complexity.Classes.Space.TQBF
 import CslibFrontier.Computability.Complexity.Classes.ZPP
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Words
 import CslibFrontier.Computability.PCP.Completeness
@@ -77,10 +81,11 @@ Three landmark space theorems shape this region of the hierarchy:
 * *Immerman–Szelepcsényi* ({name}`NL_eq_coNL`, {name}`compl_mem_NL`): inductive counting closes
   nondeterministic logarithmic space under complement, with the complementing machine halting on
   every branch.
-* *Reingold's theorem* ({name}`USTCON_mem_L`, {name}`SL_eq_L`): undirected `s`–`t` connectivity
-  is decidable in deterministic logarithmic space via zig-zag expander powering. Defining symmetric
-  logspace {name}`SL` as the problems logspace many-one reducible to {name}`USTCON` (the symmetric
-  Turing machine model itself is not separately formalized) collapses {name}`SL` to {name}`L`.
+* *Reingold's theorem* ({name}`USTCON_mem_L`, {name}`USTCON_logSpaceComplete_SL`, {name}`SL_eq_L`):
+  undirected `s`–`t` connectivity is decidable in deterministic logarithmic space via zig-zag
+  expander powering. Native symmetric logspace {name}`SL` is defined directly by finite-state
+  symmetric multi-tape Turing machines ({name}`Turing.MultiTapeSTM`), with {name}`USTCON`
+  logspace-complete for {name}`SL` and {name}`SL` collapsing to {name}`L`.
 
 ```lean
 section

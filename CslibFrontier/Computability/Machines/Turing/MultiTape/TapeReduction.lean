@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReductio
 
 Every nondeterministic machine `ntm` with `k` work tapes is simulated by a nondeterministic
 machine with two work tapes, `TapeReduction.simulator ntm`, which guesses a transcript of a run of
-`ntm` and then checks it one work tape at a time (Book, Greibach and Wegbreit 1970).
+`ntm` and then checks it one work tape at a time.
 The simulator runs on the input embedded by `Sum.inl`, and its halted computation paths are
 exactly those of `ntm`, with the same output under `Sum.inl`:
 
@@ -28,12 +28,22 @@ The time bound is for a path that halts, as in acceptance by some computation wi
 Paths of the simulator that guess a wrong transcript may run on while guessing, or end stuck; they
 never halt.
 
+Tape reduction for nondeterministic machines is classical. Book, Greibach and Wegbreit (1970)
+reach it through abstract families of languages, and Li (1985, Lemma 1) outlines a direct
+guess-and-verify proof. This construction and its proof are written for the native model, and no
+correspondence with either text is claimed.
+
 ## Main results
 
 * `Turing.MultiTapeNTM.TapeReduction.exists_simulator_of_halted`: completeness, with the time
   bound.
 * `Turing.MultiTapeNTM.TapeReduction.exists_halted_of_simulator`: soundness.
 * `Turing.MultiTapeNTM.TapeReduction.exists_halted_simulator_iff`: the halted outputs agree.
+
+## References
+
+* [R. V. Book, S. A. Greibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors and AFLs*]
+* [M. Li, *Lower Bounds in Computational Complexity*, PhD thesis, Cornell University, 1985]
 -/
 
 @[expose] public section

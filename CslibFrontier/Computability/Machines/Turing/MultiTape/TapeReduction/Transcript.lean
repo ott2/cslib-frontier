@@ -21,8 +21,8 @@ This splits into checks that each look at one part of the configuration
 (`TapeReduction.isRun_iff`): a *control* check of the states, the transition relation and the
 input head (`TapeReduction.ControlOK`), which takes the recorded reads on trust, and one *replay*
 check for each work tape (`TapeReduction.Replays`), which runs the projection of the transcript to
-that tape and confirms each recorded read. The replay of a tape only sees that tape. This is the
-factorisation behind the tape reduction of Book, Greibach and Wegbreit: a machine with few tapes
+that tape and confirms each recorded read. The replay of a tape only sees that tape. The tape
+reduction (`TapeReduction.simulator`) rests on this factorisation: a machine with few tapes
 guesses a transcript, checks the control as it guesses, and then replays the work tapes one at a
 time on a single scratch tape.
 
@@ -44,10 +44,6 @@ A transcript that is a run is exactly a series of running steps of the machine
 * `Turing.MultiTapeNTM.TapeReduction.IsRun.exists_relSeries`,
   `Turing.MultiTapeNTM.TapeReduction.exists_isRun_of_relSeries`: runs are series of running
   steps.
-
-## References
-
-* [R. V. Book, S. A. Greibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors and AFLs*]
 -/
 
 @[expose] public section

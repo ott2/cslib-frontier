@@ -28,10 +28,12 @@ The time bound is for a path that halts, as in acceptance by some computation wi
 Paths of the simulator that guess a wrong transcript may run on while guessing, or end stuck; they
 never halt.
 
-Tape reduction for nondeterministic machines is classical. Book, Greibach and Wegbreit (1970)
-reach it through abstract families of languages, and Li (1985, Lemma 1) outlines a direct
-guess-and-verify proof. This construction and its proof are written for the native model, and no
-correspondence with either text is claimed.
+Tape reduction for nondeterministic machines is classical: Book, Greibach and Wegbreit (1970)
+prove it through abstract families of languages. This construction follows the outline that Li
+gives in Lemma 1 of his thesis (pp. 25–26), crediting the result to them: guess the computation,
+then verify it one tape at a time. The outline does not fix a machine model or a time constant;
+the model, the details and the bound here are this library's, and no correspondence with either
+text is claimed.
 
 ## Main results
 
@@ -43,7 +45,8 @@ correspondence with either text is claimed.
 ## References
 
 * [R. V. Book, S. A. Greibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors and AFLs*]
-* [M. Li, *Lower Bounds in Computational Complexity*, PhD thesis, Cornell University, 1985]
+* [M. Li, *Lower Bounds in Computational Complexity*, PhD thesis, Cornell University, 1985,
+  https://hdl.handle.net/1813/6503]
 -/
 
 @[expose] public section

@@ -66,8 +66,7 @@ private theorem reach_rewind (next : Option Λ) (es : List (Entry k Γ Λ))
       (nx := nextTape next 0) (by simp [simTr, transcriptTape_neg_one])
     exact Reach.single (by simpa [writeAt] using h)
   | n + 1, hn => by
-    have hT : transcriptTape es (n : ℤ) = some (.inr es[n]) := by
-      simp [transcriptTape_natCast, List.getElem?_eq_getElem (show n < es.length by omega)]
+    have hT := transcriptTape_of_lt (show n < es.length by omega)
     have h := step_tapeAction (ntm := ntm) (p := .rewind next) (ip := ip) (T := transcriptTape es)
       (tp := n) (Z := Z) (zp := zp) (out := out) (tw := none) (tm := -1) (zw := none) (zm := 0)
       (nx := some (.rewind next)) (by simp [simTr, hT])
@@ -92,7 +91,7 @@ private theorem reach_fwd (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fi
       (m + 1)
   | 0, j, hj => by
     obtain rfl : j = es.length := by omega
-    have hT : transcriptTape es (es.length : ℤ) = none := by simp [transcriptTape_natCast]
+    have hT := transcriptTape_length es
     have h := step_tapeAction (ntm := ntm) (p := .fwd next i) (ip := ip) (T := transcriptTape es)
       (tp := es.length)
       (Z := liftTape (replay ((es.map (·.tapeOp i)).take es.length) (fun _ => none, 0)).1)
@@ -105,8 +104,7 @@ private theorem reach_fwd (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fi
     set ops := es.map (·.tapeOp i) with hops
     have hjl : j < es.length := by omega
     have hjo : j < ops.length := by simpa [hops] using hjl
-    have hT : transcriptTape es (j : ℤ) = some (.inr es[j]) := by
-      simp [transcriptTape_natCast, List.getElem?_eq_getElem hjl]
+    have hT := transcriptTape_of_lt hjl
     have hsplit : ops = ops.take j ++ (ops[j] :: ops.drop (j + 1)) := by
       rw [← List.drop_eq_getElem_cons hjo, List.take_append_drop]
     have hread : (replay (ops.take j) (fun _ => none, 0)).1
@@ -157,8 +155,7 @@ private theorem reach_undo (next : Option Λ) (es : List (Entry k Γ Λ)) (i : F
     set ops := es.map (·.tapeOp i) with hops
     have hnl : n < es.length := by omega
     have hno : n < ops.length := by simpa [hops] using hnl
-    have hT : transcriptTape es (n : ℤ) = some (.inr es[n]) := by
-      simp [transcriptTape_natCast, List.getElem?_eq_getElem hnl]
+    have hT := transcriptTape_of_lt hnl
     have hdrop : ops.drop n = ops[n] :: ops.drop (n + 1) := List.drop_eq_getElem_cons hno
     set s := undo (ops.drop (n + 1)) R with hs
     have h1 := step_tapeAction (ntm := ntm) (p := .undoMove next i) (ip := ip)

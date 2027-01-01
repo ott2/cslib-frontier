@@ -153,6 +153,16 @@ lemma transcriptTape_natCast (es : List (Entry k Γ Λ)) (j : ℕ) :
     transcriptTape es (j : ℤ) = (es[j]?).map .inr := by
   simp [transcriptTape]
 
+/-- The transcript tape holds entry `j` at cell `j`. -/
+lemma transcriptTape_of_lt {es : List (Entry k Γ Λ)} {j : ℕ} (hj : j < es.length) :
+    transcriptTape es (j : ℤ) = some (.inr es[j]) := by
+  simp [transcriptTape_natCast, List.getElem?_eq_getElem hj]
+
+/-- The transcript tape is blank just past the last entry. -/
+lemma transcriptTape_length (es : List (Entry k Γ Λ)) :
+    transcriptTape es (es.length : ℤ) = none := by
+  simp [transcriptTape_natCast]
+
 lemma transcriptTape_neg_one (es : List (Entry k Γ Λ)) : transcriptTape es (-1) = none := by
   simp [transcriptTape]
 

@@ -269,6 +269,48 @@ private lemma budget_nextTape {t : ℕ} {next : Option Λ} {L j : ℕ} (hj : j �
       · right
         exact ⟨⟨q, rfl⟩, by omega⟩
 
+/-- A guessed entry extends the transcript by one and uses up the mark under the scratch head. -/
+private lemma rep_guessAction {q : Λ} {first : Bool} {es : List (Entry k Γ Λ)} {tp : ℤ}
+    {Z : ℤ → Option (Sym k Γ Λ)} {zp : ℤ} (hctrl : ControlOK ntm (ntm.initCfg input) es)
+    (e : Entry k Γ Λ) (hq : (run (ntm.initCfg input) es).state = some q) (htp : tp = es.length)
+    (he : ntm.Tr q (run (ntm.initCfg input) es).inputSymbol e.reads e.action)
+    (hz0 : 0 ≤ zp) (hm : Marks (Function.update Z zp none) zp) :
+    ∃ st' es' tp' Z' zp', Rep ntm ((guessAction e).apply
+      (simCfg (some (.guess q first)) (run (ntm.initCfg input) es).inputPos
+        (transcriptTape es) tp Z zp ((run (ntm.initCfg input) es).output.map Sum.inl)))
+      st' es' tp' Z' zp' ∧ es'.length = es.length + 1 ∧ zp' = zp - 1 ∧
+      ((∃ q', st' = some (.guess q' false)) ∨ st' = some (.check none)) := by
+  subst htp
+  rw [guessAction_apply, update_transcriptTape]
+  have hrun : run (ntm.initCfg input) (es ++ [e]) =
+      e.action.apply (run (ntm.initCfg input) es) := by
+    rw [run_append]; rfl
+  have hctrl' : ControlOK ntm (ntm.initCfg input) (es ++ [e]) :=
+    (controlOK_append _ _ _).mpr ⟨hctrl, ⟨q, hq, he⟩, trivial⟩
+  have hcfg : simCfg (some (e.action.state.elim (.check none) (.guess · false)))
+      (moveInputPos (run (ntm.initCfg input) es).inputPos e.action.inputTape)
+      (transcriptTape (es ++ [e])) ((es.length : ℤ) + 1) (Function.update Z zp none) (zp - 1)
+      ((run (ntm.initCfg input) es).output.map Sum.inl ++
+        (e.action.output.map Sum.inl).toList) =
+      simCfg (some (e.action.state.elim (.check none) (.guess · false)))
+        (run (ntm.initCfg input) (es ++ [e])).inputPos (transcriptTape (es ++ [e]))
+        ((es ++ [e]).length : ℤ) (Function.update Z zp none) (zp - 1)
+        ((run (ntm.initCfg input) (es ++ [e])).output.map Sum.inl) := by
+    rw [hrun]
+    simp [Action.apply, toList_map_inl]
+  have hzm : Marks (Function.update Z zp none) (zp - 1 + 1) := by simpa using hm
+  cases hs : e.action.state with
+  | none =>
+    rw [hs] at hcfg
+    refine ⟨_, es ++ [e], _, _, _, ⟨hcfg, hctrl', ?_⟩, by simp, rfl, Or.inr rfl⟩
+    simp only [Option.elim_none, PhaseInv]
+    exact ⟨by rw [hrun]; simp [Action.apply, hs], trivial, by omega, hzm⟩
+  | some q' =>
+    rw [hs] at hcfg
+    refine ⟨_, es ++ [e], _, _, _, ⟨hcfg, hctrl', ?_⟩, by simp, rfl, Or.inl ⟨q', rfl⟩⟩
+    simp only [Option.elim_some, PhaseInv]
+    exact ⟨by rw [hrun]; simp [Action.apply, hs], trivial, by omega, hzm⟩
+
 /-- **The step.** A step of the simulator from a configuration that is not halted keeps the
 description by a transcript, and lowers the budget, unless it starts a round from a transcript of
 at least `t` entries. -/
@@ -291,8 +333,7 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
     simp only [simulator, simTr, simCfg_workTapeSymbols_zero] at htr
     obtain ⟨j, rfl⟩ := Int.eq_ofNat_of_zero_le h0
     rcases Nat.lt_or_ge j es.length with hj | hj
-    · have hT : transcriptTape es (j : ℤ) = some (.inr es[j]) := by
-        simp [transcriptTape_natCast, List.getElem?_eq_getElem hj]
+    · have hT := transcriptTape_of_lt hj
       rw [hT] at htr
       subst htr
       rw [tapeAction_apply, writeAt_none]
@@ -301,7 +342,7 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
       simp only [budget, SignType.coe_one]
       omega
     · obtain rfl : j = es.length := by omega
-      have hT : transcriptTape es (es.length : ℤ) = none := by simp [transcriptTape_natCast]
+      have hT := transcriptTape_length es
       rw [hT] at htr
       subst htr
       rw [tapeAction_apply, writeAt_none, writeAt_none]
@@ -310,46 +351,6 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
       simp only [budget, Int.toNat_natCast, Nat.sub_self]
       omega
   | guess q first =>
-    have hguess : ∀ (e : Entry k Γ Λ) (hq : (run (ntm.initCfg input) es).state = some q)
-        (htp : tp = es.length)
-        (he : ntm.Tr q (run (ntm.initCfg input) es).inputSymbol e.reads e.action)
-        (hz0 : 0 ≤ zp) (hm : Marks (Function.update Z zp none) zp),
-        ∃ st' es' tp' Z' zp', Rep ntm ((guessAction e).apply
-          (simCfg (some (.guess q first)) (run (ntm.initCfg input) es).inputPos
-            (transcriptTape es) tp Z zp ((run (ntm.initCfg input) es).output.map Sum.inl)))
-          st' es' tp' Z' zp' ∧ es'.length = es.length + 1 ∧ zp' = zp - 1 ∧
-          ((∃ q', st' = some (.guess q' false)) ∨ st' = some (.check none)) := by
-      intro e hq htp he hz0 hm
-      subst htp
-      rw [guessAction_apply, update_transcriptTape]
-      have hrun : run (ntm.initCfg input) (es ++ [e]) =
-          e.action.apply (run (ntm.initCfg input) es) := by
-        rw [run_append]; rfl
-      have hctrl' : ControlOK ntm (ntm.initCfg input) (es ++ [e]) :=
-        (controlOK_append _ _ _).mpr ⟨hctrl, ⟨q, hq, he⟩, trivial⟩
-      have hcfg : simCfg (some (e.action.state.elim (.check none) (.guess · false)))
-          (moveInputPos (run (ntm.initCfg input) es).inputPos e.action.inputTape)
-          (transcriptTape (es ++ [e])) ((es.length : ℤ) + 1) (Function.update Z zp none) (zp - 1)
-          ((run (ntm.initCfg input) es).output.map Sum.inl ++
-            (e.action.output.map Sum.inl).toList) =
-          simCfg (some (e.action.state.elim (.check none) (.guess · false)))
-            (run (ntm.initCfg input) (es ++ [e])).inputPos (transcriptTape (es ++ [e]))
-            ((es ++ [e]).length : ℤ) (Function.update Z zp none) (zp - 1)
-            ((run (ntm.initCfg input) (es ++ [e])).output.map Sum.inl) := by
-        rw [hrun]
-        simp [Action.apply, toList_map_inl]
-      have hzm : Marks (Function.update Z zp none) (zp - 1 + 1) := by simpa using hm
-      cases hs : e.action.state with
-      | none =>
-        rw [hs] at hcfg
-        refine ⟨_, es ++ [e], _, _, _, ⟨hcfg, hctrl', ?_⟩, by simp, rfl, Or.inr rfl⟩
-        simp only [Option.elim_none, PhaseInv]
-        exact ⟨by rw [hrun]; simp [Action.apply, hs], trivial, by omega, hzm⟩
-      | some q' =>
-        rw [hs] at hcfg
-        refine ⟨_, es ++ [e], _, _, _, ⟨hcfg, hctrl', ?_⟩, by simp, rfl, Or.inl ⟨q', rfl⟩⟩
-        simp only [Option.elim_some, PhaseInv]
-        exact ⟨by rw [hrun]; simp [Action.apply, hs], trivial, by omega, hzm⟩
     cases first with
     | true =>
       obtain ⟨hq, rfl, rfl, hmarks⟩ := hph
@@ -358,7 +359,8 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
       rw [inputSymbol_simCfg _ _ _ _ _ _ _ (run (ntm.initCfg input) es) rfl,
         bind_getLeft_map_inl] at he
       obtain ⟨st', es', tp', Z', zp', hrep', hlen, rfl, hst'⟩ :=
-        hguess e hq rfl he (by simp) hmarks.update_none_self
+        rep_guessAction (first := true) hctrl e hq rfl he (by simp)
+          hmarks.update_none_self
       refine ⟨st', es', tp', Z', _, hrep', Or.inl ?_⟩
       rcases hst' with ⟨q', rfl⟩ | rfl
       · have hW : es'.length + ((es.length : ℤ) - 1 + 1).toNat = 2 * es.length + 1 := by omega
@@ -386,7 +388,8 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
           bind_getLeft_map_inl] at he
         have hz0 := hmarks.nonneg_of_isSome hZ
         obtain ⟨st', es', tp', Z', zp', hrep', hlen, rfl, hst'⟩ :=
-          hguess e hq rfl he hz0 hmarks.update_none
+          rep_guessAction (first := false) hctrl e hq rfl he hz0
+            hmarks.update_none
         refine ⟨st', es', tp', Z', _, hrep', Or.inl ?_⟩
         rcases hst' with ⟨q', rfl⟩ | rfl
         · have hW : es'.length + (zp - 1 + 1).toNat = es.length + (zp + 1).toNat := by omega
@@ -449,8 +452,7 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
     obtain ⟨hnext, hprev, j, hjL, rfl, hrepj, rfl, rfl⟩ := hph
     simp only [simulator, simTr, simCfg_workTapeSymbols_zero, simCfg_workTapeSymbols_one] at htr
     rcases Nat.lt_or_ge j es.length with hj | hj
-    · have hT : transcriptTape es (j : ℤ) = some (.inr es[j]) := by
-        simp [transcriptTape_natCast, List.getElem?_eq_getElem hj]
+    · have hT := transcriptTape_of_lt hj
       rw [hT] at htr
       obtain ⟨hread, rfl⟩ := htr
       rw [tapeAction_apply, writeAt_liftTape, writeAt_none]
@@ -474,7 +476,7 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
       · simp only [budget, SignType.coe_one]
         omega
     · obtain rfl : j = es.length := by omega
-      have hT : transcriptTape es (es.length : ℤ) = none := by simp [transcriptTape_natCast]
+      have hT := transcriptTape_length es
       rw [hT] at htr
       subst htr
       rw [tapeAction_apply, writeAt_none, writeAt_none]
@@ -511,10 +513,8 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
           omega
         · exact Or.inr h
     · have hnl : n < es.length := by omega
-      have hT : transcriptTape es (((n + 1 : ℕ) : ℤ) - 1) = some (.inr es[n]) := by
-        rw [show ((n + 1 : ℕ) : ℤ) - 1 = (n : ℤ) by push_cast; omega]
-        simp [transcriptTape_natCast, List.getElem?_eq_getElem hnl]
-      rw [hT] at htr
+      rw [show ((n + 1 : ℕ) : ℤ) - 1 = (n : ℤ) by push_cast; omega,
+        transcriptTape_of_lt hnl] at htr
       subst htr
       rw [tapeAction_apply, writeAt_none, writeAt_none]
       refine ⟨some (.undoWrite next i), es, _, _, _, ⟨rfl, hctrl, hnext, hprev, hrep, n, hnl,
@@ -524,8 +524,7 @@ theorem PhaseInv.step (t : ℕ) {st : Option (Phase k Λ)} {es : List (Entry k �
   | undoWrite next i =>
     obtain ⟨hnext, hprev, hrep, n, hn, rfl, rfl, rfl⟩ := hph
     simp only [simulator, simTr, simCfg_workTapeSymbols_zero] at htr
-    have hT : transcriptTape es (n : ℤ) = some (.inr es[n]) := by
-      simp [transcriptTape_natCast, List.getElem?_eq_getElem hn]
+    have hT := transcriptTape_of_lt hn
     rw [hT] at htr
     subst htr
     rw [tapeAction_apply, writeAt_none]

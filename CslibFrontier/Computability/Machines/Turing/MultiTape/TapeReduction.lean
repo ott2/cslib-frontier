@@ -50,9 +50,9 @@ short) and the bound here are this library's, and no correspondence with either 
 
 ## References
 
-* [R. V. Book, S. A. Greibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors and AFLs*]
-* [M. Li, *Lower Bounds in Computational Complexity*, PhD thesis, Cornell University, 1985,
-  https://hdl.handle.net/1813/6503]
+* [R. V. Book, S. A. Greibach, B. Wegbreit, *Time- and tape-bounded Turing acceptors and
+  AFLs*][BookGreibachWegbreit1970]
+* [M. Li, *Lower Bounds in Computational Complexity*, PhD thesis, Cornell University][Li1985]
 -/
 
 public section

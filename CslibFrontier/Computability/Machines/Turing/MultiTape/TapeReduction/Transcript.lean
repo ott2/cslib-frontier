@@ -6,7 +6,7 @@ Authors: András Z. Salamon
 module
 -- upstream: candidate
 
-public import Cslib.Computability.Machines.Turing.MultiTape.Nondeterministic
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 
 /-!
 # Transcripts of nondeterministic runs, checked tape by tape

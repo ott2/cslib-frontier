@@ -91,7 +91,7 @@ def simCfg (st : Option (Phase k Λ)) (ip : Fin (input.length + 2))
 /-- The initial configuration of the simulator. -/
 lemma initCfg_simulator (ntm : MultiTapeNTM k Γ Λ) :
     (simulator ntm).initCfg (input.map Sum.inl) =
-      simCfg (some (.guess ntm.q₀)) (1 : Fin (input.length + 2)) (transcriptTape [] ) 0
+      simCfg (some (.resume ntm.q₀)) (1 : Fin (input.length + 2)) (transcriptTape []) 0
         (liftTape fun _ => none) 0 [] := by
   refine Cfg.ext rfl ?_ (funext fun i => funext fun z => ?_) (funext fun i => ?_) rfl
   · ext; simp [simCfg, castPos]
@@ -119,17 +119,17 @@ lemma moveInputPos_castPos (p : Fin (input.length + 2)) (m : SignType) :
   simp only [castPos, Fin.val_cast, List.length_map] at h1 h2 ⊢
   omega
 
-/-- The guess action writes the entry, moves the input head and emits the output. -/
+/-- The guess action writes the entry, erases the scratch cell, moves the input head and emits
+the output. -/
 lemma guessAction_apply (e : Entry k Γ Λ) (st : Option (Phase k Λ))
     (ip : Fin (input.length + 2)) (T tp Z zp out) :
     (guessAction e).apply (simCfg st ip T tp Z zp out) =
-      simCfg (some (e.action.state.elim .rewind .guess)) (moveInputPos ip e.action.inputTape)
-        (Function.update T tp (some (.inr e)))
-        (tp + ((if e.action.state.isSome then 1 else -1 : SignType) : ℤ)) Z zp
-        (out ++ (e.action.output.map Sum.inl).toList) := by
+      simCfg (some (e.action.state.elim (.check none) (.guess · false)))
+        (moveInputPos ip e.action.inputTape) (Function.update T tp (some (.inr e))) (tp + 1)
+        (Function.update Z zp none) (zp - 1) (out ++ (e.action.output.map Sum.inl).toList) := by
   refine Cfg.ext rfl (moveInputPos_castPos ip _) (funext fun i => ?_) (funext fun i => ?_) rfl
   · fin_cases i <;> rfl
-  · fin_cases i <;> simp [Action.apply, guessAction, simCfg]
+  · fin_cases i <;> simp [Action.apply, guessAction, simCfg, sub_eq_add_neg]
 
 /-- The simulator reads the embedded input symbol. -/
 lemma inputSymbol_simCfg (st : Option (Phase k Λ)) (ip : Fin (input.length + 2)) (T tp Z zp out)
@@ -171,6 +171,37 @@ lemma update_transcriptTape (pre : List (Entry k Γ Λ)) (e : Entry k Γ Λ) :
       · rw [List.getElem?_eq_none (l := pre ++ [e]) (by simp; omega),
           List.getElem?_eq_none (l := pre) (by omega)]
     · rfl
+
+/-- Marks kept as a prefix of a transcript: writing the next entry extends the prefix. -/
+lemma update_transcriptTape_take {l : List (Entry k Γ Λ)} {m : ℕ} (hm : m < l.length) :
+    Function.update (transcriptTape (l.take m)) (m : ℤ) (some (.inr l[m])) =
+      transcriptTape (l.take (m + 1)) := by
+  have h := update_transcriptTape (l.take m) l[m]
+  rwa [List.length_take_of_le hm.le, ← List.take_succ_eq_append_getElem hm] at h
+
+/-- Erasing the last cell of a prefix of a transcript shortens the prefix. -/
+lemma update_transcriptTape_take_succ (l : List (Entry k Γ Λ)) (m : ℕ) :
+    Function.update (transcriptTape (l.take (m + 1))) (m : ℤ) none = transcriptTape (l.take m) := by
+  funext z
+  by_cases hz : z = m
+  · subst hz
+    simp [transcriptTape]
+  · rw [Function.update_of_ne hz]
+    simp only [transcriptTape]
+    split_ifs with h0
+    · rcases lt_or_gt_of_ne (show z.toNat ≠ m by omega) with h | h
+      · simp [h, show z.toNat < m + 1 by omega]
+      · simp [show ¬ z.toNat < m by omega, show ¬ z.toNat < m + 1 by omega]
+    · rfl
+
+/-- Erasing the cell after a prefix of a transcript changes nothing. -/
+lemma update_transcriptTape_take_self (l : List (Entry k Γ Λ)) (m : ℕ) :
+    Function.update (transcriptTape (l.take m)) (m : ℤ) none = transcriptTape (l.take m) := by
+  funext z
+  by_cases hz : z = m
+  · subst hz
+    simp [transcriptTape]
+  · rw [Function.update_of_ne hz]
 
 lemma writeAt_liftTape (t : ℤ → Option Γ) (p : ℤ) (w : Option (Option Γ)) :
     writeAt (liftTape (k := k) (Λ := Λ) t) p (w.map (Option.map .inl)) =

@@ -7,33 +7,37 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Complete
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Sound
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.RunsInTime
 
 /-!
 # Nondeterministic tape reduction to two work tapes
 
 Every nondeterministic machine `ntm` with `k` work tapes is simulated by a nondeterministic
 machine with two work tapes, `TapeReduction.simulator ntm`, which guesses a transcript of a run of
-`ntm` and then checks it one work tape at a time.
+`ntm` in rounds that double its length, and checks it one work tape at a time after each round.
 The simulator runs on the input embedded by `Sum.inl`, and its halted computation paths are
-exactly those of `ntm`, with the same output under `Sum.inl`:
+exactly those of `ntm`, with the same output under `Sum.inl`, within a constant factor of the
+time:
 
 * every halted computation path of `ntm` of time `T` is matched by a halted computation path of
-  the simulator of time at most `(3 * k + 2) * T + 2 * k`
+  the simulator of time at most `(12 * k + 12) * T`
   (`Turing.MultiTapeNTM.TapeReduction.exists_simulator_of_halted`);
 * every halted computation path of the simulator is matched by a halted computation path of
-  `ntm` (`Turing.MultiTapeNTM.TapeReduction.exists_halted_of_simulator`).
+  `ntm` (`Turing.MultiTapeNTM.TapeReduction.exists_halted_of_simulator`);
+* if every computation path of `ntm` of `t` steps has halted, then so has every computation path
+  of the simulator of `(12 * k + 12) * t` steps
+  (`Turing.MultiTapeNTM.TapeReduction.runsInTime_simulator`).
 
-The time bound is for a path that halts, as in acceptance by some computation within the bound.
-Paths of the simulator that guess a wrong transcript may run on while guessing, or end stuck; they
-never halt.
+The last is the bound for every computation path, as in `MultiTapeNTM.RunsInTime`. A path that
+guesses a wrong transcript ends stuck at the next check, and a round starts only from a checked
+transcript, which is a computation path of `ntm` that has not halted, so it is shorter than `t`.
 
 Tape reduction for nondeterministic machines is classical: Book, Greibach and Wegbreit (1970)
 prove it through abstract families of languages. This construction follows the outline that Li
 gives in Lemma 1 of his thesis (pp. 25–26), crediting the result to them: guess the computation,
 then verify it one tape at a time. The outline does not fix a machine model or a time constant;
-the model, the details and the bound here are this library's, and no correspondence with either
-text is claimed.
+the model, the details (the rounds that double the transcript, so that every computation path is
+short) and the bound here are this library's, and no correspondence with either text is claimed.
 
 ## Main results
 
@@ -41,6 +45,8 @@ text is claimed.
   bound.
 * `Turing.MultiTapeNTM.TapeReduction.exists_halted_of_simulator`: soundness.
 * `Turing.MultiTapeNTM.TapeReduction.exists_halted_simulator_iff`: the halted outputs agree.
+* `Turing.MultiTapeNTM.TapeReduction.runsInTime_simulator`: the time bound for every computation
+  path.
 
 ## References
 
@@ -49,18 +55,18 @@ text is claimed.
   https://hdl.handle.net/1813/6503]
 -/
 
-@[expose] public section
+public section
 
 namespace Turing.MultiTapeNTM.TapeReduction
 
 variable {k : ℕ} {Γ Λ : Type*} {input : List Γ} {ntm : MultiTapeNTM k Γ Λ}
 
 /-- **Completeness.** A halted computation path of `ntm` of time `T` is matched by a halted
-computation path of the two-tape simulator, of time at most `(3 * k + 2) * T + 2 * k`, with the
-same output under `Sum.inl`. -/
+computation path of the two-tape simulator, of time at most `(12 * k + 12) * T`, with the same
+output under `Sum.inl`. -/
 theorem exists_simulator_of_halted (q : ntm.ComputationPath input) (hq : q.last.Halted) :
     ∃ p : (simulator ntm).ComputationPath (input.map Sum.inl), p.last.Halted ∧
-      p.last.output = q.last.output.map Sum.inl ∧ p.time ≤ (3 * k + 2) * q.time + 2 * k := by
+      p.last.output = q.last.output.map Sum.inl ∧ p.time ≤ (12 * k + 12) * q.time := by
   obtain ⟨r, hrh, hrl, hrlen, -⟩ := MultiTapeNTM.RunPath.exists_running q.toRunPath hq
   obtain ⟨es, hrun, hlast, hlen⟩ := exists_isRun_of_relSeries r
   rw [hrh, q.head_eq] at hrun hlast
@@ -68,12 +74,13 @@ theorem exists_simulator_of_halted (q : ntm.ComputationPath input) (hq : q.last.
   have hne : es ≠ [] := by
     rintro rfl
     simp at hhalt
-  obtain ⟨p, hph, hpl, hplen⟩ := reach_halted hrun hne hhalt
+  obtain ⟨n, hn, p, hph, hpl, hplen⟩ := reach_halted hrun hne hhalt
   refine ⟨⟨p, hph⟩, by rw [hpl]; rfl, by rw [hpl, hlast, hrl]; rfl, ?_⟩
   change p.length ≤ _
-  rw [hplen, hlen]
+  rw [hplen]
   have : r.length ≤ q.time := hrlen
-  have := Nat.mul_le_mul_left (3 * k + 2) this
+  have := Nat.mul_le_mul_left (12 * k + 12) this
+  rw [hlen] at hn
   omega
 
 /-- The halted outputs of the simulator are those of `ntm`, under `Sum.inl`. -/

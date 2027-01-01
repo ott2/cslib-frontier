@@ -111,7 +111,7 @@ lemma tapeAction_apply (tw : Option (Option (Sym k Γ Λ))) (tm : SignType)
   · fin_cases i <;> rfl
 
 /-- Moving the input head commutes with the position cast. -/
-lemma moveInputPos_castPos (p : Fin (input.length + 2)) (m : SignType) :
+private lemma moveInputPos_castPos (p : Fin (input.length + 2)) (m : SignType) :
     moveInputPos (castPos (k := k) (Λ := Λ) p) m = castPos (moveInputPos p m) := by
   ext
   have h1 := val_moveInputPos_eq (castPos (k := k) (Λ := Λ) p) m

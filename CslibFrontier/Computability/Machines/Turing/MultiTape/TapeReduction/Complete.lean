@@ -30,7 +30,7 @@ variable {k : ℕ} {Γ Λ : Type*} {input : List Γ} {ntm : MultiTapeNTM k Γ Λ
 /-! ### Steps of the simulator -/
 
 /-- A step of the simulator by an action its relation allows. -/
-lemma step_simCfg {p : Phase k Λ} {ip : Fin (input.length + 2)} {T : ℤ → Option (Sym k Γ Λ)}
+private lemma step_simCfg {p : Phase k Λ} {ip : Fin (input.length + 2)} {T : ℤ → Option (Sym k Γ Λ)}
     {tp : ℤ} {Z : ℤ → Option (Sym k Γ Λ)} {zp : ℤ} {out : List (Sym k Γ Λ)}
     {act : Action 2 (Sym k Γ Λ) (Phase k Λ)}
     (h : simTr ntm p (simCfg (some p) ip T tp Z zp out).inputSymbol
@@ -40,7 +40,7 @@ lemma step_simCfg {p : Phase k Λ} {ip : Fin (input.length + 2)} {T : ℤ → Op
   ⟨act, h, rfl⟩
 
 /-- A step of the simulator by a tape action its relation allows. -/
-lemma step_tapeAction {p : Phase k Λ} {ip : Fin (input.length + 2)}
+private lemma step_tapeAction {p : Phase k Λ} {ip : Fin (input.length + 2)}
     {T : ℤ → Option (Sym k Γ Λ)} {tp : ℤ} {Z : ℤ → Option (Sym k Γ Λ)} {zp : ℤ}
     {out : List (Sym k Γ Λ)} {tw : Option (Option (Sym k Γ Λ))} {tm : SignType}
     {zw : Option (Option (Sym k Γ Λ))} {zm : SignType} {nx : Option (Phase k Λ)}
@@ -54,7 +54,8 @@ lemma step_tapeAction {p : Phase k Λ} {ip : Fin (input.length + 2)}
 
 /-- **Rewind.** From cell `n - 1` of a transcript of at least `n` entries, the transcript head
 returns to cell `0` in `n + 1` steps, where the first replay begins. -/
-theorem reach_rewind (next : Option Λ) (es : List (Entry k Γ Λ)) (ip : Fin (input.length + 2))
+private theorem reach_rewind (next : Option Λ) (es : List (Entry k Γ Λ))
+    (ip : Fin (input.length + 2))
     (Z : ℤ → Option (Sym k Γ Λ)) (zp : ℤ) (out : List (Sym k Γ Λ)) :
     ∀ n ≤ es.length, Reach (simulator ntm)
       (simCfg (some (.rewind next)) ip (transcriptTape es) ((n : ℤ) - 1) Z zp out)
@@ -77,7 +78,7 @@ theorem reach_rewind (next : Option Λ) (es : List (Entry k Γ Λ)) (ip : Fin (i
 
 /-- **Replay.** Replaying the rest of the projection of a transcript to tape `i`, from cell `j`
 of the transcript, takes one step per entry, and one more to turn back onto the last entry. -/
-theorem reach_fwd (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
+private theorem reach_fwd (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
     (ip : Fin (input.length + 2))
     (out : List (Sym k Γ Λ))
     (hrep : Replays (fun _ => none) 0 (es.map (·.tapeOp i))) :
@@ -135,7 +136,7 @@ theorem reach_fwd (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
 
 /-- **Undo.** Undoing the projection of a transcript to tape `i` back from cell `n - 1` takes two
 steps per entry, and one more to start the next replay. -/
-theorem reach_undo (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
+private theorem reach_undo (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
     (ip : Fin (input.length + 2))
     (out : List (Sym k Γ Λ)) (R : (ℤ → Option Γ) × ℤ) :
     ∀ n ≤ es.length, Reach (simulator ntm)
@@ -192,7 +193,8 @@ theorem reach_undo (next : Option Λ) (es : List (Entry k Γ Λ)) (i : Fin k)
 
 /-- **Verification.** When every tape replays, the replays and undos from tape `j` on take
 `3 * L + 2` steps per tape, and the simulator halts. -/
-theorem reach_tapes (next : Option Λ) (es : List (Entry k Γ Λ)) (ip : Fin (input.length + 2))
+private theorem reach_tapes (next : Option Λ) (es : List (Entry k Γ Λ))
+    (ip : Fin (input.length + 2))
     (out : List (Sym k Γ Λ))
     (hrep : ∀ i : Fin k, Replays (fun _ => none) 0 (es.map (·.tapeOp i))) :
     ∀ m j, j + m = k → Reach (simulator ntm)
@@ -229,14 +231,16 @@ theorem reach_tapes (next : Option Λ) (es : List (Entry k Γ Λ)) (ip : Fin (in
 
 /-! ### A halting run, prefix by prefix -/
 
-lemma run_take_succ (c : Cfg k Γ Λ input) {l : List (Entry k Γ Λ)} {m : ℕ} (hm : m < l.length) :
+private lemma run_take_succ (c : Cfg k Γ Λ input) {l : List (Entry k Γ Λ)} {m : ℕ}
+    (hm : m < l.length) :
     run c (l.take (m + 1)) = l[m].action.apply (run c (l.take m)) := by
   rw [List.take_succ_eq_append_getElem hm, run_append]
   rfl
 
 /-- Each entry of a transcript whose control checks is a transition from the state reached by
 the entries before it. -/
-lemma controlOK_at {c : Cfg k Γ Λ input} {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm c l)
+private lemma controlOK_at {c : Cfg k Γ Λ input} {l : List (Entry k Γ Λ)}
+    (hctrl : ControlOK ntm c l)
     {m : ℕ} (hm : m < l.length) :
     ∃ q, (run c (l.take m)).state = some q ∧
       ntm.Tr q (run c (l.take m)).inputSymbol l[m].reads l[m].action := by
@@ -245,13 +249,15 @@ lemma controlOK_at {c : Cfg k Γ Λ input} {l : List (Entry k Γ Λ)} (hctrl : C
   exact h.2.1
 
 /-- The tapes of a prefix of a transcript replay when those of the transcript do. -/
-lemma replays_take {l : List (Entry k Γ Λ)} (hrep : ∀ i, Replays (fun _ => none) 0 (tapeOps l i))
+private lemma replays_take {l : List (Entry k Γ Λ)}
+    (hrep : ∀ i, Replays (fun _ => none) 0 (tapeOps l i))
     (m : ℕ) (i : Fin k) : Replays (fun _ => none) 0 (tapeOps (l.take m) i) := by
   have h := hrep i
   rw [← List.take_append_drop m (tapeOps l i)] at h
   simpa [tapeOps, List.map_take] using ((replays_append _ _).mp h).1
 
-lemma transcriptTape_nil : transcriptTape ([] : List (Entry k Γ Λ)) = liftTape fun _ => none := by
+private lemma transcriptTape_nil :
+    transcriptTape ([] : List (Entry k Γ Λ)) = liftTape fun _ => none := by
   funext z
   simp [transcriptTape, liftTape]
 
@@ -259,7 +265,7 @@ lemma transcriptTape_nil : transcriptTape ([] : List (Entry k Γ Λ)) = liftTape
 
 /-- **Resume.** Scanning a transcript of `W` entries from cell `j` marks the scratch cells up to
 `W`, in one step per entry and one more on the blank after it. -/
-theorem reach_resume (l : List (Entry k Γ Λ)) (W : ℕ) (hW : W ≤ l.length) (q : Λ)
+private theorem reach_resume (l : List (Entry k Γ Λ)) (W : ℕ) (hW : W ≤ l.length) (q : Λ)
     (ip : Fin (input.length + 2)) (out : List (Sym k Γ Λ)) :
     ∀ m j, j + m = W → Reach (simulator ntm)
       (simCfg (some (.resume q)) ip (transcriptTape (l.take W)) j (transcriptTape (l.take j)) j
@@ -293,7 +299,8 @@ theorem reach_resume (l : List (Entry k Γ Λ)) (W : ℕ) (hW : W ≤ l.length) 
     · simp
 
 /-- One guessing step, for the next entry of a transcript whose control checks. -/
-lemma step_guess {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm (ntm.initCfg input) l) {m : ℕ}
+private lemma step_guess {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm (ntm.initCfg input) l)
+    {m : ℕ}
     (hm : m < l.length) {q : Λ} (hq : (run (ntm.initCfg input) (l.take m)).state = some q)
     {first : Bool} {Z : ℤ → Option (Sym k Γ Λ)} {zp : ℤ} (hread : first = true ∨ (Z zp).isSome) :
     (simulator ntm).Step
@@ -329,7 +336,8 @@ lemma step_guess {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm (ntm.initCfg 
   convert hstep using 2 <;> simp [Action.apply, toList_map_inl]
 
 /-- **Guessing.** After the first guess of a round, each guess uses up a mark, one step each. -/
-theorem reach_guesses {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm (ntm.initCfg input) l) :
+private theorem reach_guesses {l : List (Entry k Γ Λ)}
+    (hctrl : ControlOK ntm (ntm.initCfg input) l) :
     ∀ g m z : ℕ, m + g ≤ l.length → g ≤ z → z ≤ l.length → Reach (simulator ntm)
       (simCfg (some ((run (ntm.initCfg input) (l.take m)).state.elim (.check none)
           (.guess · false)))
@@ -359,7 +367,7 @@ theorem reach_guesses {l : List (Entry k Γ Λ)} (hctrl : ControlOK ntm (ntm.ini
     exact Reach.step_trans hstep ih
 
 /-- **Erasing marks.** After a halting guess, the marks left are erased, one step each. -/
-theorem reach_drain (l : List (Entry k Γ Λ)) (next : Option Λ) (ip : Fin (input.length + 2))
+private theorem reach_drain (l : List (Entry k Γ Λ)) (next : Option Λ) (ip : Fin (input.length + 2))
     (T : ℤ → Option (Sym k Γ Λ)) (tp : ℤ) (out : List (Sym k Γ Λ)) :
     ∀ z ≤ l.length, Reach (simulator ntm)
       (simCfg (some (.check next)) ip T tp (transcriptTape (l.take z)) ((z : ℤ) - 1) out)
@@ -485,7 +493,7 @@ theorem reach_last_round {l : List (Entry k Γ Λ)} (hrun : IsRun ntm (ntm.initC
 
 /-- **All rounds.** From the start of a round on a prefix of `W` entries of a halting run of `L`
 entries, the simulator halts within `future k L W` steps. -/
-theorem reach_halted_from {l : List (Entry k Γ Λ)} (hrun : IsRun ntm (ntm.initCfg input) l)
+private theorem reach_halted_from {l : List (Entry k Γ Λ)} (hrun : IsRun ntm (ntm.initCfg input) l)
     (hhalt : (run (ntm.initCfg input) l).state = none) (W : ℕ) (hW : W < l.length) :
     ∃ n ≤ future k l.length W, Reach (simulator ntm)
       (simCfg ((run (ntm.initCfg input) (l.take W)).state.map .resume)

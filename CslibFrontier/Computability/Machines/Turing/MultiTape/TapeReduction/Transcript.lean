@@ -244,7 +244,7 @@ lemma replays_append {tape : ℤ → Option Symbol} {pos : ℤ} (ops ops' : List
   | cons op ops ih => simp [Replays, ih, TapeOp.apply, and_assoc]
 
 /-- Undoing an operation whose read was right restores the tape and the head. -/
-lemma TapeOp.undo_apply {op : TapeOp Symbol} {tape : ℤ → Option Symbol} {pos : ℤ}
+private lemma TapeOp.undo_apply {op : TapeOp Symbol} {tape : ℤ → Option Symbol} {pos : ℤ}
     (h : tape pos = op.read) : op.undo (op.apply (tape, pos)) = (tape, pos) := by
   obtain ⟨r, w, m⟩ := op
   subst h
@@ -265,7 +265,8 @@ theorem undo_replay {tape : ℤ → Option Symbol} {pos : ℤ} {ops : List (Tape
 
 /-- Along a transcript, each work tape and its head evolve by the replay of the transcript's
 projection to that tape. -/
-lemma run_workTape (c : Cfg k Symbol State input) (es : List (Entry k Symbol State)) (i : Fin k) :
+private lemma run_workTape (c : Cfg k Symbol State input) (es : List (Entry k Symbol State))
+    (i : Fin k) :
     ((run c es).workTapes i, (run c es).workTapePos i) =
       replay (es.map (·.tapeOp i)) (c.workTapes i, c.workTapePos i) := by
   induction es generalizing c with

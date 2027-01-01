@@ -26,7 +26,7 @@ variable {k : ℕ} {Γ Λ : Type*} {input : List Γ} {ntm : MultiTapeNTM k Γ Λ
 
 /-- Along a run path that starts at a configuration described by a transcript, the last
 configuration is described by a transcript. -/
-lemma exists_rep_last (q : (simulator ntm).RunPath (input.map Sum.inl))
+private lemma exists_rep_last (q : (simulator ntm).RunPath (input.map Sum.inl))
     {st : Option (Phase k Λ)} {es : List (Entry k Γ Λ)} {tp : ℤ} {Z : ℤ → Option (Sym k Γ Λ)}
     {zp : ℤ} (h : Rep ntm q.head st es tp Z zp) :
     ∃ st es tp Z zp, Rep ntm q.last st es tp Z zp := by

@@ -48,7 +48,7 @@ namespace Marks
 
 variable {Z : ℤ → Option (Sym k Γ Λ)} {m : ℤ}
 
-lemma update_some (h : Marks Z m) (hm : 0 ≤ m) (s : Sym k Γ Λ) :
+private lemma update_some (h : Marks Z m) (hm : 0 ≤ m) (s : Sym k Γ Λ) :
     Marks (Function.update Z m (some s)) (m + 1) := by
   intro z
   by_cases hz : z = m
@@ -57,7 +57,7 @@ lemma update_some (h : Marks Z m) (hm : 0 ≤ m) (s : Sym k Γ Λ) :
   · rw [Function.update_of_ne hz, h z]
     omega
 
-lemma update_none (h : Marks Z (m + 1)) : Marks (Function.update Z m none) m := by
+private lemma update_none (h : Marks Z (m + 1)) : Marks (Function.update Z m none) m := by
   intro z
   by_cases hz : z = m
   · subst hz
@@ -65,14 +65,14 @@ lemma update_none (h : Marks Z (m + 1)) : Marks (Function.update Z m none) m := 
   · rw [Function.update_of_ne hz, h z]
     omega
 
-lemma update_none_self (h : Marks Z m) : Marks (Function.update Z m none) m := by
+private lemma update_none_self (h : Marks Z m) : Marks (Function.update Z m none) m := by
   intro z
   by_cases hz : z = m
   · subst hz
     simp
   · rw [Function.update_of_ne hz, h z]
 
-lemma eq_blank (h : Marks Z 0) : Z = liftTape fun _ => none := by
+private lemma eq_blank (h : Marks Z 0) : Z = liftTape fun _ => none := by
   funext z
   have := h z
   simp only [liftTape, Option.map_none]
@@ -86,11 +86,13 @@ lemma blank : Marks (liftTape (k := k) (Λ := Λ) fun _ : ℤ => (none : Option 
   intro z
   simp [liftTape]
 
-lemma nonneg_of_isSome (h : Marks Z (m + 1)) {s : Sym k Γ Λ} (hs : Z m = some s) : 0 ≤ m := by
+private lemma nonneg_of_isSome (h : Marks Z (m + 1)) {s : Sym k Γ Λ}
+    (hs : Z m = some s) : 0 ≤ m := by
   have := (h m).mp (by simp [hs])
   omega
 
-lemma eq_neg_one_of_none (h : Marks Z (m + 1)) (hm : -1 ≤ m) (hs : Z m = none) : m = -1 := by
+private lemma eq_neg_one_of_none (h : Marks Z (m + 1)) (hm : -1 ≤ m)
+    (hs : Z m = none) : m = -1 := by
   have := h m
   simp only [hs, Option.isSome_none, Bool.false_eq_true, false_iff, not_and, not_lt] at this
   omega
@@ -227,7 +229,7 @@ def budget (t : ℕ) : Option (Phase k Λ) → ℕ → ℤ → ℤ → ℕ
 /-! ### The step -/
 
 /-- The phase after the tapes before `j` are verified satisfies the invariant. -/
-lemma phaseInv_nextTape {next : Option Λ} {es : List (Entry k Γ Λ)} {j : ℕ}
+private lemma phaseInv_nextTape {next : Option Λ} {es : List (Entry k Γ Λ)} {j : ℕ}
     (hnext : (run (ntm.initCfg input) es).state = next)
     (hprev : ∀ i' : Fin k, i'.val < j → Replays (fun _ => none) 0 (tapeOps es i'))
     (hj : j ≤ k) :
@@ -243,7 +245,7 @@ lemma phaseInv_nextTape {next : Option Λ} {es : List (Entry k Γ Λ)} {j : ℕ}
 
 /-- The phase after the tapes before `j` are verified has a smaller budget, unless it starts a
 round from a transcript of at least `t` entries. -/
-lemma budget_nextTape {t : ℕ} {next : Option Λ} {L j : ℕ} (hj : j ≤ k) :
+private lemma budget_nextTape {t : ℕ} {next : Option Λ} {L j : ℕ} (hj : j ≤ k) :
     budget (k := k) t (nextTape next j) L 0 0 < 1 + (k - j) * (3 * L + 2) + after k t next L ∨
       (∃ q, nextTape (k := k) next j = some (.resume q)) ∧ t ≤ L := by
   unfold nextTape

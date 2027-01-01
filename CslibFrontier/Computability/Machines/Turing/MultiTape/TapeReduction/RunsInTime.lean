@@ -62,7 +62,8 @@ theorem budget_last (t : ℕ)
 
 /-- A verified transcript that has not halted is shorter than `t`, when every computation path
 of `ntm` of `t` steps has halted. -/
-lemma length_lt_of_runsInTime {t : ℕ} (ht : ntm.RunsInTime input t) (es : List (Entry k Γ Λ))
+private lemma length_lt_of_runsInTime {t : ℕ} (ht : ntm.RunsInTime input t)
+    (es : List (Entry k Γ Λ))
     (hctrl : ControlOK ntm (ntm.initCfg input) es)
     (hrep : ∀ i, Replays (fun _ => none) 0 (tapeOps es i))
     (hrun : (run (ntm.initCfg input) es).state ≠ none) : es.length < t := by

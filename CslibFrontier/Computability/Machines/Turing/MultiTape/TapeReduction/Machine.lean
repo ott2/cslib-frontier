@@ -7,6 +7,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.TapeReduction.Transcript
+public import Mathlib.Basic.Finite.Sum
 public import Mathlib.Data.Fin.VecNotation
 
 /-!
@@ -46,6 +47,9 @@ After the last tape the simulator halts if the transcript ended with a halting a
 ## Main definitions
 
 * `Turing.MultiTapeNTM.TapeReduction.Phase`: the control phases.
+* `Turing.MultiTapeNTM.TapeReduction.Phase.instFinite`: finitely many phases when `Λ` is finite;
+  with `Turing.MultiTapeNTM.TapeReduction.Entry.instFinite`, the simulator's symbols
+  (`TapeReduction.Sym`) are finite when `Γ` and `Λ` are.
 * `Turing.MultiTapeNTM.TapeReduction.simulator`: the two-tape simulator.
 -/
 
@@ -76,6 +80,23 @@ inductive Phase (k : ℕ) (Λ : Type*)
   | undoMove (next : Option Λ) (i : Fin k)
   /-- undoing work tape `i`: restore the symbol read -/
   | undoWrite (next : Option Λ) (i : Fin k)
+
+/-- With finitely many states of the simulated machine, the simulator has finitely many phases. -/
+instance Phase.instFinite [Finite Λ] : Finite (Phase k Λ) :=
+  Finite.of_surjective
+    (Sum.elim Phase.resume <| Sum.elim (fun p : Λ × Bool => .guess p.1 p.2) <|
+      Sum.elim Phase.check <| Sum.elim Phase.rewind <|
+      Sum.elim (fun p : Option Λ × Fin k => .fwd p.1 p.2) <|
+      Sum.elim (fun p : Option Λ × Fin k => .undoMove p.1 p.2)
+        (fun p : Option Λ × Fin k => .undoWrite p.1 p.2))
+    fun
+      | .resume q => ⟨.inl q, rfl⟩
+      | .guess q b => ⟨.inr (.inl (q, b)), rfl⟩
+      | .check n => ⟨.inr (.inr (.inl n)), rfl⟩
+      | .rewind n => ⟨.inr (.inr (.inr (.inl n))), rfl⟩
+      | .fwd n i => ⟨.inr (.inr (.inr (.inr (.inl (n, i))))), rfl⟩
+      | .undoMove n i => ⟨.inr (.inr (.inr (.inr (.inr (.inl (n, i)))))), rfl⟩
+      | .undoWrite n i => ⟨.inr (.inr (.inr (.inr (.inr (.inr (n, i)))))), rfl⟩
 
 /-- The replay of work tape `j`; after the last tape, halting, or the next round. -/
 def nextTape (next : Option Λ) (j : ℕ) : Option (Phase k Λ) :=

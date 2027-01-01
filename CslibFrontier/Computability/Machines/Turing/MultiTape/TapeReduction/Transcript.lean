@@ -6,6 +6,7 @@ Authors: András Z. Salamon
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Configuration
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Nondeterministic
 
 /-!
@@ -33,6 +34,8 @@ A transcript that is a run is exactly a series of running steps of the machine
 
 * `Turing.MultiTapeNTM.TapeReduction.Entry`, `Turing.MultiTapeNTM.TapeReduction.TapeOp`: a step
   as recorded, and its projection to one work tape.
+* `Turing.MultiTapeNTM.TapeReduction.Entry.instFinite`: finitely many entries when the symbols
+  and states are finite.
 * `Turing.MultiTapeNTM.TapeReduction.IsRun`: a transcript is a run.
 * `Turing.MultiTapeNTM.TapeReduction.ControlOK`, `Turing.MultiTapeNTM.TapeReduction.Replays`:
   the control check and the replay of one work tape.
@@ -59,6 +62,14 @@ structure Entry (k : ℕ) (Symbol State : Type*) where
   reads : Fin k → Option Symbol
   /-- the action taken -/
   action : Action k Symbol State
+
+/-- With finitely many symbols and states, there are finitely many transcript entries. -/
+instance Entry.instFinite [Finite Symbol] [Finite State] : Finite (Entry k Symbol State) :=
+  Finite.of_injective (fun e : Entry k Symbol State => (e.reads, e.action)) fun a b h => by
+    cases a; cases b
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
 
 /-- What one step does to one work tape: the symbol it reads there, the optional write, and the
 head move. -/
